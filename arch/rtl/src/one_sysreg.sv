@@ -43,8 +43,11 @@ module one_sysreg (
     assign pstate_out      = pstate;
     assign timer_ppi_level = cntp_ctl_el0[0] && !cntp_ctl_el0[1] && (cntpct >= cntp_cval_el0);
 
+    logic [63:0] vec_off;
+
     always_comb begin
         sys_rdata = 64'd0;
+        vec_off = 64'd0;
         case (sys_key)
             16'hC080: sys_rdata = sctlr_el1;
             16'hC200: sys_rdata = spsr_el1;
@@ -60,7 +63,6 @@ module one_sysreg (
         endcase
 
         if (exc_valid) begin
-            logic [63:0] vec_off;
             if (current_el == 2'd0)
                 vec_off = exc_is_irq ? 64'h480 : 64'h400;
             else if (pstate[0])

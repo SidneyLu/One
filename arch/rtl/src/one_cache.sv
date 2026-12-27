@@ -45,17 +45,20 @@ module one_cache #(
     logic                lat_write;
     logic [63:0]         lat_addr;
     logic [63:0]         lat_wdata;
+    logic [63:0]         lat_rdata;
     logic [IDX_BITS-1:0] idx;
     logic [TAG_BITS-1:0] tag;
+    logic [IDX_BITS-1:0] lat_idx;
 
     assign is_mmio = (req_addr < 64'h0000_0000_4000_0000);
     assign idx = req_addr[OFF_BITS+IDX_BITS-1:OFF_BITS];
     assign tag = req_addr[63:OFF_BITS+IDX_BITS];
+    assign lat_idx = lat_addr[OFF_BITS+IDX_BITS-1:OFF_BITS];
 
     always_comb begin
         req_ready     = (state == ST_IDLE);
         resp_valid    = 1'b0;
-        resp_rdata    = 64'd0;
+        resp_rdata    = (state == ST_RESP) ? lat_rdata : 64'd0;
         mem_req_valid = 1'b0;
         mem_req_write = 1'b0;
         mem_req_addr  = 64'd0;
@@ -71,26 +74,27 @@ module one_cache #(
         end else if (state == ST_WB) begin
             mem_req_valid = 1'b1;
             mem_req_write = 1'b1;
-            mem_req_addr  = {tag_arr[lat_addr[OFF_BITS+IDX_BITS-1:OFF_BITS]],
-                             lat_addr[OFF_BITS+IDX_BITS-1:OFF_BITS], {OFF_BITS{1'b0}}};
-            mem_req_wdata = data_arr[lat_addr[OFF_BITS+IDX_BITS-1:OFF_BITS]];
+            mem_req_addr  = {tag_arr[lat_idx], lat_idx, {OFF_BITS{1'b0}}};
+            mem_req_wdata = data_arr[lat_idx];
         end else if (state == ST_REFILL) begin
             mem_req_valid = 1'b1;
             mem_req_write = 1'b0;
             mem_req_addr  = lat_addr;
         end else if (state == ST_RESP) begin
             resp_valid = 1'b1;
-            resp_rdata = data_arr[lat_addr[OFF_BITS+IDX_BITS-1:OFF_BITS]];
         end
     end
 
     integer i;
+    logic [IDX_BITS-1:0] li;
+    logic [TAG_BITS-1:0] lt;
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             state     <= ST_IDLE;
             lat_write <= 1'b0;
             lat_addr  <= 64'd0;
             lat_wdata <= 64'd0;
+            lat_rdata <= 64'd0;
             for (i = 0; i < LINES; i = i + 1) begin
                 valid_arr[i] <= 1'b0;
                 dirty_arr[i] <= 1'b0;
@@ -108,6 +112,9 @@ module one_cache #(
                         if (req_write) begin
                             data_arr[idx]  <= req_wdata;
                             dirty_arr[idx] <= 1'b1;
+                            lat_rdata      <= req_wdata;
+                        end else begin
+                            lat_rdata      <= data_arr[idx];
                         end
                         state <= ST_RESP;
                     end else if (valid_arr[idx] && dirty_arr[idx]) begin
@@ -122,13 +129,12 @@ module one_cache #(
             end
             ST_REFILL: begin
                 if (mem_resp_valid) begin
-                    logic [IDX_BITS-1:0] li;
-                    logic [TAG_BITS-1:0] lt;
                     li = lat_addr[OFF_BITS+IDX_BITS-1:OFF_BITS];
                     lt = lat_addr[63:OFF_BITS+IDX_BITS];
                     valid_arr[li] <= 1'b1;
                     tag_arr[li]   <= lt;
                     data_arr[li]  <= lat_write ? lat_wdata : mem_resp_rdata;
+                    lat_rdata     <= lat_write ? lat_wdata : mem_resp_rdata;
                     dirty_arr[li] <= lat_write;
                     state         <= ST_RESP;
                 end

@@ -38,6 +38,8 @@ module one_pipe_ctrl (
     output logic       flush_id,
     output logic       flush_ex
 );
+    logic load_use;
+
     always_comb begin
         fwd_a = 2'b00;
         fwd_b = 2'b00;
@@ -65,7 +67,6 @@ module one_pipe_ctrl (
         end
 
         // Load-use hazard detection
-        logic load_use;
         load_use = ex_is_load && (ex_rd != 5'd31) && (ex_rd == id_rn || ex_rd == id_rm);
 
         stall_if = div_busy || load_use;
