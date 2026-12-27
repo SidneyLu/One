@@ -291,7 +291,13 @@ int main(int argc, char **argv) {
                 exit_code = 124;
                 break;
             }
-            int rc = one_emu_step(emu, 1);
+            uint64_t batch = 256ULL;
+            if (has_max_insns && executed + batch > max_insns) {
+                batch = max_insns - executed;
+            }
+            uint64_t before_insns = emu->insn_count;
+            int rc = one_emu_step(emu, batch);
+            executed += (emu->insn_count - before_insns);
             if (rc == ONE_EMU_HALTED) {
                 exit_code = one_emu_exit_code(emu);
                 break;
@@ -300,8 +306,7 @@ int main(int argc, char **argv) {
                 exit_code = 1;
                 break;
             }
-            executed++;
-            if (gui_mode && (executed & 0xFFFFULL) == 0ULL) {
+            if (gui_mode && (executed & 0xFFFFULL) < batch) {
                 int quit = 0;
                 emu_dev_poll_gui(emu, &quit);
                 if (quit) break;

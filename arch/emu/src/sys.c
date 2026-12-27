@@ -165,12 +165,12 @@ static int sysreg_write(one_emu_t *e, uint32_t key, uint64_t val) {
     if (el < 1u) return -1;
 
     switch (key) {
-    case SYS_KEY(3,0,1,0,0):  e->st.sctlr_el1 = val; return 0;
+    case SYS_KEY(3,0,1,0,0):  e->st.sctlr_el1 = val; emu_tlb_flush(); return 0;
     case SYS_KEY(3,0,1,0,2):  e->st.cpacr_el1 = val; return 0;
     case SYS_KEY(3,0,1,2,0):  e->st.zcr_el1 = val & 0xFULL; return 0;
-    case SYS_KEY(3,0,2,0,0):  e->st.ttbr0_el1 = val; return 0;
-    case SYS_KEY(3,0,2,0,1):  e->st.ttbr1_el1 = val; return 0;
-    case SYS_KEY(3,0,2,0,2):  e->st.tcr_el1 = val; return 0;
+    case SYS_KEY(3,0,2,0,0):  e->st.ttbr0_el1 = val; emu_tlb_flush(); return 0;
+    case SYS_KEY(3,0,2,0,1):  e->st.ttbr1_el1 = val; emu_tlb_flush(); return 0;
+    case SYS_KEY(3,0,2,0,2):  e->st.tcr_el1 = val; emu_tlb_flush(); return 0;
     case SYS_KEY(3,0,4,0,0):  e->st.spsr_el1 = val; return 0;
     case SYS_KEY(3,0,4,0,1):  e->st.elr_el1 = val; return 0;
     case SYS_KEY(3,0,4,1,0):  if ((e->st.pstate & 1u) == 0u) return -1; e->st.sp_el0 = val; return 0;
@@ -178,7 +178,7 @@ static int sysreg_write(one_emu_t *e, uint32_t key, uint64_t val) {
     case SYS_KEY(3,0,5,2,0):  e->st.esr_el1 = val; return 0;
     case SYS_KEY(3,0,6,0,0):  e->st.far_el1 = val; return 0;
     case SYS_KEY(3,0,7,4,0):  e->par_el1 = val; return 0;
-    case SYS_KEY(3,0,10,2,0): e->st.mair_el1 = val; return 0;
+    case SYS_KEY(3,0,10,2,0): e->st.mair_el1 = val; emu_tlb_flush(); return 0;
     case SYS_KEY(3,0,12,0,0): e->st.vbar_el1 = val; return 0;
     case SYS_KEY(3,0,13,0,1): e->contextidr_el1 = val; return 0;
     case SYS_KEY(3,3,13,0,3): e->st.tpidrro_el0 = val; return 0;
@@ -260,6 +260,11 @@ int emu_exec_sys(one_emu_t *e, uint64_t pc, uint32_t insn, uint64_t *next_pc) {
         unsigned crm = (insn >> 8) & 15u;
         unsigned op2 = (insn >> 5) & 7u;
         unsigned rt = insn & 31u;
+        /* TLBI (CRn=8) */
+        if (crn == 8u) {
+            emu_tlb_flush();
+            return 0;
+        }
         /* AT S1E1R/W, S1E0R/W (CRn=7, CRm=8) */
         if (crn == 7u && crm == 8u) {
             uint64_t va = (rt == 31) ? 0ULL : e->st.x[rt];

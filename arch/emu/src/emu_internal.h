@@ -94,6 +94,7 @@ void emu_dev_update_timers(one_emu_t *e);
 int emu_dev_irq_pending(one_emu_t *e);
 
 /* MMU Stage 1 VMSAv8-64 translation (mmu.c). */
+void emu_tlb_flush(void);
 int emu_mmu_translate(one_emu_t *e, uint64_t va, int acc, unsigned el, uint64_t *pa_out, uint32_t *fsc_out);
 int emu_mmu_translate_attr(one_emu_t *e, uint64_t va, int acc, unsigned el, uint64_t *pa_out, uint32_t *fsc_out, uint8_t *attr_out);
 

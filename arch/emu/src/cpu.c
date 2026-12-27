@@ -1308,14 +1308,16 @@ static int exec_dp_reg(one_emu_t *e, uint64_t pc, uint32_t insn) {
 
 static int step_one(one_emu_t *e) {
     if (!e->user_mode && e->dev) {
-        emu_dev_update_timers(e);
-        int irq = emu_dev_irq_pending(e);
-        if (irq) e->in_wfi = 0;
-        if (irq && !(e->st.pstate & (1u << 7))) {
-            emu_take_exception(e, 0, 0, e->st.pc, 0, 1);
-            e->st.pc = e->exc_next_pc;
-            e->exc_taken = 0;
-            return ONE_EMU_OK;
+        if (e->in_wfi || (e->cntpct & 63ULL) == 0ULL) {
+            emu_dev_update_timers(e);
+            int irq = emu_dev_irq_pending(e);
+            if (irq) e->in_wfi = 0;
+            if (irq && !(e->st.pstate & (1u << 7))) {
+                emu_take_exception(e, 0, 0, e->st.pc, 0, 1);
+                e->st.pc = e->exc_next_pc;
+                e->exc_taken = 0;
+                return ONE_EMU_OK;
+            }
         }
         if (e->in_wfi) {
             e->cntpct++;

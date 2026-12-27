@@ -1,6 +1,27 @@
 #include <stdio.h>
+#include <string.h>
 
 #include "emu_internal.h"
+
+/* 256-entry direct-mapped software TLB for fast Stage 1 translation (emu-17). */
+#define TLB_SIZE 256u
+#define TLB_MASK (TLB_SIZE - 1u)
+
+typedef struct {
+    uint64_t vpn;
+    uint64_t ppn;
+    uint8_t  attr;
+    uint8_t  acc;
+    uint8_t  el;
+    uint8_t  valid;
+} tlb_entry_t;
+
+static tlb_entry_t s_tlb[TLB_SIZE];
+static const one_emu_t *s_tlb_owner = NULL;
+
+void emu_tlb_flush(void) {
+    memset(s_tlb, 0, sizeof(s_tlb));
+}
 
 /* acc: 0 = read, 1 = write, 2 = exec */
 int emu_mmu_translate_attr(one_emu_t *e, uint64_t va, int acc, unsigned el, uint64_t *pa_out, uint32_t *fsc_out, uint8_t *attr_out) {
@@ -8,6 +29,21 @@ int emu_mmu_translate_attr(one_emu_t *e, uint64_t va, int acc, unsigned el, uint
         *pa_out = va;
         if (fsc_out) *fsc_out = 0;
         if (attr_out) *attr_out = 0;
+        return 0;
+    }
+
+    if (s_tlb_owner != e) {
+        emu_tlb_flush();
+        s_tlb_owner = e;
+    }
+
+    uint64_t vpn = va >> 12;
+    uint32_t tidx = (uint32_t)(vpn & TLB_MASK);
+    tlb_entry_t *te = &s_tlb[tidx];
+    if (te->valid && te->vpn == vpn && te->acc == (uint8_t)acc && te->el == (uint8_t)el) {
+        *pa_out = (te->ppn << 12) | (va & 0xFFFULL);
+        if (fsc_out) *fsc_out = 0;
+        if (attr_out) *attr_out = te->attr;
         return 0;
     }
 
@@ -79,12 +115,21 @@ int emu_mmu_translate_attr(one_emu_t *e, uint64_t va, int acc, unsigned el, uint
 
         uint64_t off_mask = (1ULL << shift) - 1ULL;
         uint64_t base_mask = 0x0000FFFFFFFFF000ULL & ~off_mask;
-        *pa_out = (desc & base_mask) | (va & off_mask);
+        uint64_t pa = (desc & base_mask) | (va & off_mask);
+        unsigned attr_idx = (unsigned)((desc >> 2) & 7ULL);
+        uint8_t attr = (uint8_t)((e->st.mair_el1 >> (attr_idx * 8u)) & 0xFFULL);
+
+        /* Populate software TLB entry. */
+        te->vpn = vpn;
+        te->ppn = pa >> 12;
+        te->attr = attr;
+        te->acc = (uint8_t)acc;
+        te->el = (uint8_t)el;
+        te->valid = 1;
+
+        *pa_out = pa;
         if (fsc_out) *fsc_out = 0;
-        if (attr_out) {
-            unsigned attr_idx = (unsigned)((desc >> 2) & 7ULL);
-            *attr_out = (uint8_t)((e->st.mair_el1 >> (attr_idx * 8u)) & 0xFFULL);
-        }
+        if (attr_out) *attr_out = attr;
         return 0;
     }
 
