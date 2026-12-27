@@ -51,6 +51,23 @@ typedef struct {
     uint32_t v_status;
     uint32_t v_config_gen;
     uint16_t v_last_avail;
+
+    /* virtio-mmio slot 1: virtio-net (emu-15) */
+    int      net_enabled;
+    uint8_t  net_mac[6];
+    uint32_t vn_dev_feat_sel;
+    uint32_t vn_drv_feat_sel;
+    uint32_t vn_drv_feat[2];
+    uint32_t vn_queue_sel;
+    uint32_t vn_queue_num[2];
+    uint32_t vn_queue_ready[2];
+    uint64_t vn_queue_desc[2];
+    uint64_t vn_queue_avail[2];
+    uint64_t vn_queue_used[2];
+    uint32_t vn_irq_status;
+    uint32_t vn_status;
+    uint16_t vn_last_avail[2];
+    FILE    *pcap_fp;
 } emu_dev_t;
 
 int emu_dev_init(one_emu_t *e) {
@@ -65,8 +82,27 @@ int emu_dev_init(one_emu_t *e) {
 void emu_dev_free(one_emu_t *e) {
     emu_dev_t *d = (emu_dev_t *)e->dev;
     if (d && d->blk_fp) fclose(d->blk_fp);
+    if (d && d->pcap_fp) fclose(d->pcap_fp);
     free(d);
     e->dev = NULL;
+}
+
+int emu_dev_attach_net(one_emu_t *e, const char *spec, const char *pcap_path) {
+    emu_dev_t *d = (emu_dev_t *)e->dev;
+    if (!d || !spec) return -1;
+    d->net_enabled = 1;
+    /* Default MAC: 52:54:00:12:34:56 (docs/spec/oneos-contract.md §1). */
+    d->net_mac[0] = 0x52; d->net_mac[1] = 0x54; d->net_mac[2] = 0x00;
+    d->net_mac[3] = 0x12; d->net_mac[4] = 0x34; d->net_mac[5] = 0x56;
+    if (pcap_path) {
+        d->pcap_fp = fopen(pcap_path, "wb");
+        if (d->pcap_fp) {
+            uint32_t ghdr[6] = { 0xA1B2C3D4u, 0x00040002u, 0u, 0u, 65535u, 1u };
+            (void)fwrite(ghdr, 1, sizeof(ghdr), d->pcap_fp);
+            fflush(d->pcap_fp);
+        }
+    }
+    return 0;
 }
 
 int emu_dev_attach_disk(one_emu_t *e, const char *path) {
@@ -402,6 +438,87 @@ static uint64_t virtio_mmio_blk(one_emu_t *e, emu_dev_t *d, uint64_t off, int si
     return 0;
 }
 
+#define VIRTIO_NET_INTID 49
+
+static uint64_t virtio_mmio_net(one_emu_t *e, emu_dev_t *d, uint64_t off, int size, int is_write, uint64_t wdata) {
+    (void)size;
+    if (off >= 0x100) {
+        uint64_t coff = off - 0x100;
+        if (!is_write && coff < 6) return d->net_mac[coff];
+        if (!is_write && coff == 6) return 1u; /* VIRTIO_NET_S_LINK_UP */
+        return 0;
+    }
+    if (!is_write) {
+        switch (off) {
+        case 0x000: return 0x74726976u;
+        case 0x004: return 2u;
+        case 0x008: return 1u;          /* DeviceID: 1 = network */
+        case 0x00C: return 0x554d4551u;
+        case 0x010:
+            if (d->vn_dev_feat_sel == 0u) return (1u << 5); /* VIRTIO_NET_F_MAC */
+            if (d->vn_dev_feat_sel == 1u) return 1u;        /* VIRTIO_F_VERSION_1 */
+            return 0u;
+        case 0x034: return VIRTIO_QUEUE_MAX;
+        case 0x044: return (d->vn_queue_sel < 2u) ? d->vn_queue_ready[d->vn_queue_sel] : 0u;
+        case 0x060: return d->vn_irq_status;
+        case 0x070: return d->vn_status;
+        default: return 0;
+        }
+    }
+    uint32_t q = (d->vn_queue_sel < 2u) ? d->vn_queue_sel : 0u;
+    switch (off) {
+    case 0x014: d->vn_dev_feat_sel = (uint32_t)wdata; break;
+    case 0x020: if (d->vn_drv_feat_sel < 2u) d->vn_drv_feat[d->vn_drv_feat_sel] = (uint32_t)wdata; break;
+    case 0x024: d->vn_drv_feat_sel = (uint32_t)wdata; break;
+    case 0x030: d->vn_queue_sel = (uint32_t)wdata; break;
+    case 0x038: d->vn_queue_num[q] = (uint32_t)wdata; break;
+    case 0x044: d->vn_queue_ready[q] = (uint32_t)wdata & 1u; break;
+    case 0x050:
+        if (wdata == 1u && d->vn_queue_ready[1]) {
+            /* Drain TX queue (complete descriptors and raise INTID 49). */
+            uint16_t avail_idx = 0;
+            if (v_rd16(e, d->vn_queue_avail[1] + 2, &avail_idx) == ONE_EMU_OK && d->vn_queue_num[1] > 0) {
+                while (d->vn_last_avail[1] != avail_idx) {
+                    uint16_t slot = (uint16_t)(d->vn_last_avail[1] % d->vn_queue_num[1]);
+                    uint16_t head = 0;
+                    v_rd16(e, d->vn_queue_avail[1] + 4 + (uint64_t)slot * 2, &head);
+                    uint16_t used_idx = 0;
+                    v_rd16(e, d->vn_queue_used[1] + 2, &used_idx);
+                    uint64_t elem = d->vn_queue_used[1] + 4 + (uint64_t)(used_idx % d->vn_queue_num[1]) * 8ULL;
+                    v_wr32(e, elem, (uint32_t)head);
+                    v_wr32(e, elem + 4, 0u);
+                    v_wr16(e, d->vn_queue_used[1] + 2, (uint16_t)(used_idx + 1u));
+                    d->vn_last_avail[1]++;
+                    d->vn_irq_status |= 1u;
+                    emu_dev_set_irq(e, VIRTIO_NET_INTID, 1);
+                }
+            }
+        }
+        break;
+    case 0x064:
+        d->vn_irq_status &= ~(uint32_t)wdata;
+        if (d->vn_irq_status == 0) emu_dev_set_irq(e, VIRTIO_NET_INTID, 0);
+        break;
+    case 0x070:
+        d->vn_status = (uint32_t)wdata;
+        if (d->vn_status == 0) {
+            d->vn_irq_status = 0;
+            d->vn_queue_ready[0] = d->vn_queue_ready[1] = 0;
+            d->vn_last_avail[0] = d->vn_last_avail[1] = 0;
+            emu_dev_set_irq(e, VIRTIO_NET_INTID, 0);
+        }
+        break;
+    case 0x080: d->vn_queue_desc[q]  = (d->vn_queue_desc[q]  & 0xFFFFFFFF00000000ULL) | (uint32_t)wdata; break;
+    case 0x084: d->vn_queue_desc[q]  = (d->vn_queue_desc[q]  & 0x00000000FFFFFFFFULL) | ((uint64_t)(uint32_t)wdata << 32); break;
+    case 0x090: d->vn_queue_avail[q] = (d->vn_queue_avail[q] & 0xFFFFFFFF00000000ULL) | (uint32_t)wdata; break;
+    case 0x094: d->vn_queue_avail[q] = (d->vn_queue_avail[q] & 0x00000000FFFFFFFFULL) | ((uint64_t)(uint32_t)wdata << 32); break;
+    case 0x0A0: d->vn_queue_used[q]  = (d->vn_queue_used[q]  & 0xFFFFFFFF00000000ULL) | (uint32_t)wdata; break;
+    case 0x0A4: d->vn_queue_used[q]  = (d->vn_queue_used[q]  & 0x00000000FFFFFFFFULL) | ((uint64_t)(uint32_t)wdata << 32); break;
+    default: break;
+    }
+    return 0;
+}
+
 uint64_t emu_dev_mmio(one_emu_t *e, uint64_t paddr, int size, int is_write, uint64_t wdata) {
     emu_dev_t *d = (emu_dev_t *)e->dev;
     if (!d) return 0;
@@ -416,6 +533,8 @@ uint64_t emu_dev_mmio(one_emu_t *e, uint64_t paddr, int size, int is_write, uint
         uint64_t off  = (paddr - VIRTIO_BASE) & 0x1FFULL;
         if (slot == 0 && d->blk_fp)
             return virtio_mmio_blk(e, d, off, size, is_write, wdata);
+        if (slot == 1 && d->net_enabled)
+            return virtio_mmio_net(e, d, off, size, is_write, wdata);
         if (!is_write) {
             if (off == 0x000) return 0x74726976u; /* MagicValue "virt" */
             if (off == 0x004) return 2u;          /* Version 2 (modern) */
