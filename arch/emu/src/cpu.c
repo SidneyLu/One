@@ -217,10 +217,12 @@ static int handle_semihosting(one_emu_t *e) {
         }
         fputc((int)ch, stdout);
         fflush(stdout);
+        e->st.x[0] = 0;
         return 0;
     }
     case SEMI_SYS_WRITE0: {
         uint64_t addr = param;
+        uint64_t count = 0;
         for (;;) {
             uint8_t ch = 0;
             if (emu_mem_read8(e, addr++, &ch) != ONE_EMU_OK) {
@@ -230,8 +232,11 @@ static int handle_semihosting(one_emu_t *e) {
                 break;
             }
             fputc((int)ch, stdout);
+            count++;
         }
         fflush(stdout);
+        /* Match QEMU's semihosting SYS_WRITE0 return value in X0. */
+        e->st.x[0] = count;
         return 0;
     }
     case SEMI_SYS_EXIT:
@@ -460,10 +465,14 @@ static int exec_branch_sys(one_emu_t *e, uint64_t pc, uint32_t insn, uint64_t *n
     if ((insn & 0x7C000000u) == 0x14000000u) {
         int is_link = (int)((insn >> 31) & 1u);
         int64_t imm = sext(insn & 0x3FFFFFFu, 26) << 2;
+        uint64_t target = pc + (uint64_t)imm;
         if (is_link) {
             set_x(&e->st, 30, pc + 4, 1);
+            if (e->ftrace) {
+                emu_dbg_ftrace_call(e, pc, target);
+            }
         }
-        *next_pc = pc + (uint64_t)imm;
+        *next_pc = target;
         return 0;
     }
 
@@ -511,12 +520,22 @@ static int exec_branch_sys(one_emu_t *e, uint64_t pc, uint32_t insn, uint64_t *n
         unsigned opc = (insn >> 21) & 0x3u;
         unsigned rn = (insn >> 5) & 0x1Fu;
         uint64_t target = get_x(&e->st, rn);
-        if (opc == 0 || opc == 2) { /* BR / RET */
+        if (opc == 0) { /* BR */
+            *next_pc = target;
+            return 0;
+        }
+        if (opc == 2) { /* RET */
+            if (e->ftrace) {
+                emu_dbg_ftrace_ret(e, pc, target);
+            }
             *next_pc = target;
             return 0;
         }
         if (opc == 1) { /* BLR */
             set_x(&e->st, 30, pc + 4, 1);
+            if (e->ftrace) {
+                emu_dbg_ftrace_call(e, pc, target);
+            }
             *next_pc = target;
             return 0;
         }
@@ -1252,6 +1271,10 @@ static int step_one(one_emu_t *e) {
     e->st.pc = next_pc;
     e->insn_count++;
 
+    if (e->itrace) {
+        fprintf(stderr, "itrace: 0x%016llx: %08x\n", (unsigned long long)pc, insn);
+    }
+
     if (e->trace_fp && !e->halted) {
         emit_trace(e->trace_fp, pc, insn, &before, &e->st);
     }
@@ -1295,6 +1318,7 @@ void one_emu_destroy(one_emu_t *e) {
     if (!e) {
         return;
     }
+    emu_dbg_free(e);
     free(e->ram);
     free(e);
 }
@@ -1353,6 +1377,18 @@ void one_emu_set_state(one_emu_t *e, const a64_state_t *in) {
 void emu_set_trace(one_emu_t *e, FILE *fp) {
     if (e) {
         e->trace_fp = fp;
+    }
+}
+
+void emu_set_itrace(one_emu_t *e, int enable) {
+    if (e) {
+        e->itrace = enable;
+    }
+}
+
+void emu_set_ftrace(one_emu_t *e, int enable) {
+    if (e) {
+        e->ftrace = enable;
     }
 }
 

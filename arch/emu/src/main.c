@@ -7,6 +7,7 @@
 
 static void usage(void) {
     fputs("usage: one-emu --system X.elf [--mem SIZE] [--semihosting] [--trace-commit F] [--max-insns N]\n"
+          "               [--debug] [--itrace] [--ftrace]\n"
           "       one-emu --version\n",
           stderr);
 }
@@ -61,6 +62,9 @@ int main(int argc, char **argv) {
     uint64_t max_insns = 0;
     int has_max_insns = 0;
     int semihosting = 0;
+    int debug_mode = 0;
+    int itrace = 0;
+    int ftrace = 0;
 
     for (int i = 1; i < argc; i++) {
         const char *arg = argv[i];
@@ -80,6 +84,12 @@ int main(int argc, char **argv) {
             }
         } else if (strcmp(arg, "--semihosting") == 0) {
             semihosting = 1;
+        } else if (strcmp(arg, "--debug") == 0) {
+            debug_mode = 1;
+        } else if (strcmp(arg, "--itrace") == 0) {
+            itrace = 1;
+        } else if (strcmp(arg, "--ftrace") == 0) {
+            ftrace = 1;
         } else if (strcmp(arg, "--trace-commit") == 0) {
             if (++i >= argc) {
                 fprintf(stderr, "one-emu: error: missing argument for --trace-commit\n");
@@ -143,23 +153,33 @@ int main(int argc, char **argv) {
         emu_set_trace(emu, trace_fp);
     }
 
+    emu_set_itrace(emu, itrace);
+    emu_set_ftrace(emu, ftrace);
+    if (ftrace || debug_mode) {
+        emu_dbg_load_syms(emu, elf_path);
+    }
+
     int exit_code = 0;
-    uint64_t executed = 0;
-    for (;;) {
-        if (has_max_insns && executed >= max_insns) {
-            exit_code = 124;
-            break;
+    if (debug_mode) {
+        exit_code = emu_dbg_repl(emu);
+    } else {
+        uint64_t executed = 0;
+        for (;;) {
+            if (has_max_insns && executed >= max_insns) {
+                exit_code = 124;
+                break;
+            }
+            int rc = one_emu_step(emu, 1);
+            if (rc == ONE_EMU_HALTED) {
+                exit_code = one_emu_exit_code(emu);
+                break;
+            }
+            if (rc != ONE_EMU_OK) {
+                exit_code = 1;
+                break;
+            }
+            executed++;
         }
-        int rc = one_emu_step(emu, 1);
-        if (rc == ONE_EMU_HALTED) {
-            exit_code = one_emu_exit_code(emu);
-            break;
-        }
-        if (rc != ONE_EMU_OK) {
-            exit_code = 1;
-            break;
-        }
-        executed++;
     }
 
     if (trace_fp) {

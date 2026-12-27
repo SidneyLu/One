@@ -26,6 +26,9 @@ struct one_emu {
     int excl_valid;
     uint64_t excl_addr;
     unsigned excl_size;
+    int itrace;
+    int ftrace;
+    void *dbg; /* opaque emu_dbg_t* */
 };
 
 /* Memory helpers (mem.c). Return 0 on success, -1 on fault. */
@@ -39,7 +42,15 @@ int emu_mem_write16(one_emu_t *e, uint64_t paddr, uint16_t val);
 int emu_mem_write32(one_emu_t *e, uint64_t paddr, uint32_t val);
 int emu_mem_write64(one_emu_t *e, uint64_t paddr, uint64_t val);
 
-/* Trace control used by main.c. */
+/* Trace and debug controls (cpu.c, dbg.c). */
 void emu_set_trace(one_emu_t *e, FILE *fp);
+void emu_set_itrace(one_emu_t *e, int enable);
+void emu_set_ftrace(one_emu_t *e, int enable);
+
+int emu_dbg_load_syms(one_emu_t *e, const char *elf_path);
+void emu_dbg_free(one_emu_t *e);
+void emu_dbg_ftrace_call(one_emu_t *e, uint64_t pc, uint64_t target);
+void emu_dbg_ftrace_ret(one_emu_t *e, uint64_t pc, uint64_t target);
+int emu_dbg_repl(one_emu_t *e);
 
 #endif /* ONE_EMU_INTERNAL_H */
