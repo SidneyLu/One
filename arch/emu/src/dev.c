@@ -11,7 +11,7 @@
 #define UART_BASE   0x09000000ULL
 #define UART_SIZE   0x1000ULL
 #define VIRTIO_BASE 0x0a000000ULL
-#define VIRTIO_END  (VIRTIO_BASE + 7ULL * 0x200ULL)
+#define VIRTIO_END  (VIRTIO_BASE + 32ULL * 0x200ULL)
 
 #define GIC_N_WORDS 4 /* 128 interrupts */
 

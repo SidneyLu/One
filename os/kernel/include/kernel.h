@@ -64,6 +64,10 @@ int      fs_init(void);
 int      fs_is_mounted(void);
 uint32_t fs_total_blocks(void);
 
+/* FP/SIMD/SVE lazy switching (fpu.c) */
+void     fpu_init(void);
+uint64_t fpu_max_vl_bits(void);
+
 /* Entry */
 void kmain(void);
 
