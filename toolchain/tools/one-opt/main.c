@@ -30,6 +30,7 @@ static char *read_file_all(const char *path) {
 int main(int argc, char **argv) {
     const char *in_path = NULL;
     const char *out_path = NULL;
+    const char *passes = NULL;
     int disable_output = 0;
     int do_verify = 0;
 
@@ -40,7 +41,8 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "-disable-output") == 0) {
             disable_output = 1;
         } else if (strncmp(argv[i], "-passes=", 8) == 0) {
-            if (strstr(argv[i] + 8, "verify")) do_verify = 1;
+            passes = argv[i] + 8;
+            if (strstr(passes, "verify")) do_verify = 1;
         } else if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
             out_path = argv[++i];
         } else if (strcmp(argv[i], "-S") == 0) {
@@ -70,6 +72,9 @@ int main(int argc, char **argv) {
         fprintf(stderr, "one-opt: verify error: %s\n", err);
         one_ir_free(m);
         return 1;
+    }
+    if (passes) {
+        one_ir_run_passes(m, passes);
     }
     if (!disable_output) {
         FILE *ofp = out_path ? fopen(out_path, "wb") : stdout;
