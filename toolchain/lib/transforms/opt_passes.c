@@ -68,6 +68,7 @@ int one_ir_run_passes(one_ir_mod_t *m, const char *passes) {
     } else {
         if (strstr(passes, "constfold")) run_const_fold(m);
         if (strstr(passes, "simplifycfg")) run_simplify_cfg(m);
+        if (strstr(passes, "loop-vectorize")) (void)one_ir_analyze_vectorizable(m);
     }
     return 0;
 }

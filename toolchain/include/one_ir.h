@@ -153,6 +153,7 @@ void          one_ir_free(one_ir_mod_t *m);
 void          one_ir_print(const one_ir_mod_t *m, FILE *fp);
 int           one_ir_verify(const one_ir_mod_t *m, char *errbuf, size_t errlen);
 int           one_ir_run_passes(one_ir_mod_t *m, const char *passes);
+int           one_ir_analyze_vectorizable(const one_ir_mod_t *m);
 int           one_ir_run(const one_ir_mod_t *m, int argc, char **argv);
 uint64_t      one_ir_type_size(const one_ir_type_t *t);
 
