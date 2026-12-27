@@ -1272,6 +1272,21 @@ static int exec_dp_reg(one_emu_t *e, uint64_t pc, uint32_t insn) {
 }
 
 static int step_one(one_emu_t *e) {
+    if (!e->user_mode && e->dev) {
+        emu_dev_update_timers(e);
+        int irq = emu_dev_irq_pending(e);
+        if (irq) e->in_wfi = 0;
+        if (irq && !(e->st.pstate & (1u << 7))) {
+            emu_take_exception(e, 0, 0, e->st.pc, 0, 1);
+            e->st.pc = e->exc_next_pc;
+            e->exc_taken = 0;
+            return ONE_EMU_OK;
+        }
+        if (e->in_wfi) {
+            e->cntpct++;
+            return ONE_EMU_OK;
+        }
+    }
     uint64_t pc = e->st.pc;
     uint32_t insn = 0;
     if (emu_mem_read32(e, pc, &insn) != ONE_EMU_OK) {
@@ -1368,6 +1383,9 @@ one_emu_t *one_emu_create(const one_emu_config_t *cfg) {
             return NULL;
         }
     }
+    if (!(e->cfg.flags & ONE_EMU_F_NO_DEVICES)) {
+        emu_dev_init(e);
+    }
     return e;
 }
 
@@ -1375,6 +1393,7 @@ void one_emu_destroy(one_emu_t *e) {
     if (!e) {
         return;
     }
+    emu_dev_free(e);
     emu_user_free(e);
     emu_dbg_free(e);
     free(e->ram);
@@ -1451,26 +1470,6 @@ void emu_set_ftrace(one_emu_t *e, int enable) {
 }
 
 void one_emu_raise_irq(one_emu_t *e, int intid) {
-    (void)e;
     (void)intid;
-}
-
-uint64_t one_emu_mmio(one_emu_t *e, uint64_t paddr, int size, int is_write, uint64_t wdata) {
-    (void)e;
-    (void)paddr;
-    (void)size;
-    (void)is_write;
-    (void)wdata;
-    return 0;
-}
-
-void one_emu_set_irq_line(one_emu_t *e, int intid, int level) {
-    (void)e;
-    (void)intid;
-    (void)level;
-}
-
-int one_emu_irq_pending(one_emu_t *e) {
-    (void)e;
-    return 0;
+    if (e) emu_take_exception(e, 0, 0, e->st.pc, 0, 1);
 }

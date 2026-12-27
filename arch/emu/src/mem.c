@@ -54,10 +54,12 @@ int one_emu_write_phys(one_emu_t *e, uint64_t paddr, const void *buf, size_t len
 }
 
 int emu_mem_read8(one_emu_t *e, uint64_t paddr, uint8_t *out) {
+    if (!e->user_mode && e->dev && emu_dev_is_mmio(paddr)) { *out = (uint8_t)emu_dev_mmio(e, paddr, 1, 0, 0); return ONE_EMU_OK; }
     return one_emu_read_phys(e, paddr, out, 1);
 }
 
 int emu_mem_read16(one_emu_t *e, uint64_t paddr, uint16_t *out) {
+    if (!e->user_mode && e->dev && emu_dev_is_mmio(paddr)) { *out = (uint16_t)emu_dev_mmio(e, paddr, 2, 0, 0); return ONE_EMU_OK; }
     uint8_t b[2];
     if (one_emu_read_phys(e, paddr, b, 2) != ONE_EMU_OK) {
         return ONE_EMU_ERROR;
@@ -67,6 +69,7 @@ int emu_mem_read16(one_emu_t *e, uint64_t paddr, uint16_t *out) {
 }
 
 int emu_mem_read32(one_emu_t *e, uint64_t paddr, uint32_t *out) {
+    if (!e->user_mode && e->dev && emu_dev_is_mmio(paddr)) { *out = (uint32_t)emu_dev_mmio(e, paddr, 4, 0, 0); return ONE_EMU_OK; }
     uint8_t b[4];
     if (one_emu_read_phys(e, paddr, b, 4) != ONE_EMU_OK) {
         return ONE_EMU_ERROR;
@@ -76,6 +79,7 @@ int emu_mem_read32(one_emu_t *e, uint64_t paddr, uint32_t *out) {
 }
 
 int emu_mem_read64(one_emu_t *e, uint64_t paddr, uint64_t *out) {
+    if (!e->user_mode && e->dev && emu_dev_is_mmio(paddr)) { *out = emu_dev_mmio(e, paddr, 8, 0, 0); return ONE_EMU_OK; }
     uint8_t b[8];
     if (one_emu_read_phys(e, paddr, b, 8) != ONE_EMU_OK) {
         return ONE_EMU_ERROR;
@@ -89,20 +93,24 @@ int emu_mem_read64(one_emu_t *e, uint64_t paddr, uint64_t *out) {
 }
 
 int emu_mem_write8(one_emu_t *e, uint64_t paddr, uint8_t val) {
+    if (!e->user_mode && e->dev && emu_dev_is_mmio(paddr)) { emu_dev_mmio(e, paddr, 1, 1, val); return ONE_EMU_OK; }
     return one_emu_write_phys(e, paddr, &val, 1);
 }
 
 int emu_mem_write16(one_emu_t *e, uint64_t paddr, uint16_t val) {
+    if (!e->user_mode && e->dev && emu_dev_is_mmio(paddr)) { emu_dev_mmio(e, paddr, 2, 1, val); return ONE_EMU_OK; }
     uint8_t b[2] = {(uint8_t)val, (uint8_t)(val >> 8)};
     return one_emu_write_phys(e, paddr, b, 2);
 }
 
 int emu_mem_write32(one_emu_t *e, uint64_t paddr, uint32_t val) {
+    if (!e->user_mode && e->dev && emu_dev_is_mmio(paddr)) { emu_dev_mmio(e, paddr, 4, 1, val); return ONE_EMU_OK; }
     uint8_t b[4] = {(uint8_t)val, (uint8_t)(val >> 8), (uint8_t)(val >> 16), (uint8_t)(val >> 24)};
     return one_emu_write_phys(e, paddr, b, 4);
 }
 
 int emu_mem_write64(one_emu_t *e, uint64_t paddr, uint64_t val) {
+    if (!e->user_mode && e->dev && emu_dev_is_mmio(paddr)) { emu_dev_mmio(e, paddr, 8, 1, val); return ONE_EMU_OK; }
     uint8_t b[8];
     for (int i = 0; i < 8; i++) {
         b[i] = (uint8_t)(val >> (i * 8));

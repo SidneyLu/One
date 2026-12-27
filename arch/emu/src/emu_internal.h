@@ -80,4 +80,13 @@ void emu_take_exception(one_emu_t *e, uint32_t ec, uint32_t iss, uint64_t ret_pc
 int emu_exec_sys(one_emu_t *e, uint64_t pc, uint32_t insn, uint64_t *next_pc);
 int emu_check_cpacr_trap(one_emu_t *e, uint64_t pc, uint32_t insn);
 
+/* Platform devices: GICv2, PL011 UART, virtio-mmio (dev.c). */
+int emu_dev_init(one_emu_t *e);
+void emu_dev_free(one_emu_t *e);
+int emu_dev_is_mmio(uint64_t paddr);
+uint64_t emu_dev_mmio(one_emu_t *e, uint64_t paddr, int size, int is_write, uint64_t wdata);
+void emu_dev_set_irq(one_emu_t *e, int intid, int level);
+void emu_dev_update_timers(one_emu_t *e);
+int emu_dev_irq_pending(one_emu_t *e);
+
 #endif /* ONE_EMU_INTERNAL_H */
