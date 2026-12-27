@@ -166,8 +166,11 @@ static int dragging = 0; /* 0 = none, 1 = fractal, 2 = terminal */
 static int drag_ox = 0, drag_oy = 0;
 
 static int frac_x = 140, frac_y = 70, frac_visible = 1;
-static int term_x = 600, term_y = 320;
+static int term_x = 580, term_y = 300, term_visible = 1;
+static int files_x = 200, files_y = 180, files_visible = 0;
 static int menu_open = 0;
+static char files_buf[128];
+static char files_preview[48];
 
 static char term_line[28];
 static int  term_len = 0;
@@ -415,22 +418,41 @@ static void render_desktop(void) {
         }
     }
 
-    /* Window 2: Interactive Terminal (draggable, live keyboard input) */
-    int tw = 380, th = 280;
-    fill_rect(term_x + 6, term_y + 6, tw, th, 0xFF0D1522U);
-    fill_rect(term_x, term_y, tw, th, 0xFF111418U);
-    fill_rect(term_x, term_y, tw, 30, 0xFF313946U);
-    draw_border(term_x, term_y, tw, th, 0xFF7B8794U);
-    draw_text(term_x + 12, term_y + 8, "TERMINAL", 0xFFFFFFFFU, 2);
-    draw_text(term_x + 16, term_y + 48, "ONEOS BOOTED", 0xFF7AE582U, 2);
-    draw_text(term_x + 16, term_y + 74, "TYPE ANY KEY", 0xFF8AB4F8U, 2);
-    draw_text(term_x + 16, term_y + 100, "DRAG TITLEBAR", 0xFF8AB4F8U, 2);
-    if (term_reply[0]) {
-        draw_text(term_x + 16, term_y + 140, term_reply, 0xFFFFD166U, 2);
+    /* Window 2: File Manager (live OneFS directory listing, draggable, closable) */
+    if (files_visible) {
+        int fw = 360, fh = 240;
+        fill_rect(files_x + 6, files_y + 6, fw, fh, 0xFF0D1522U);
+        fill_rect(files_x, files_y, fw, fh, 0xFF1B222CU);
+        fill_rect(files_x, files_y, fw, 30, 0xFF2D6A4FU);
+        draw_border(files_x, files_y, fw, fh, 0xFF95D5B2U);
+        draw_text(files_x + 12, files_y + 8, "FILES", 0xFFFFFFFFU, 2);
+        fill_rect(files_x + fw - 26, files_y + 6, 18, 18, 0xFFE05252U);
+        draw_text(files_x + 16, files_y + 48, "ONEFS ROOT", 0xFF95D5B2U, 2);
+        draw_text(files_x + 16, files_y + 82, files_buf[0] ? files_buf : "EMPTY DISK", 0xFFFFFFFFU, 2);
+        fill_rect(files_x + 12, files_y + fh - 44, fw - 24, 30, 0xFF11161DU);
+        draw_text(files_x + 18, files_y + fh - 36,
+                  files_preview[0] ? files_preview : "CLICK REFRESH", 0xFFFFD166U, 2);
     }
-    draw_text(term_x + 16, term_y + 180, ">", 0xFF7AE582U, 2);
-    draw_text(term_x + 34, term_y + 180, term_line, 0xFFFFFFFFU, 2);
-    fill_rect(term_x + 34 + term_len * 12, term_y + 179, 10, 18, 0xFF7AE582U);
+
+    /* Window 3: Interactive Terminal (draggable, closable, live keyboard input) */
+    if (term_visible) {
+        int tw = 380, th = 280;
+        fill_rect(term_x + 6, term_y + 6, tw, th, 0xFF0D1522U);
+        fill_rect(term_x, term_y, tw, th, 0xFF111418U);
+        fill_rect(term_x, term_y, tw, 30, 0xFF313946U);
+        draw_border(term_x, term_y, tw, th, 0xFF7B8794U);
+        draw_text(term_x + 12, term_y + 8, "TERMINAL", 0xFFFFFFFFU, 2);
+        fill_rect(term_x + tw - 26, term_y + 6, 18, 18, 0xFFE05252U);
+        draw_text(term_x + 16, term_y + 48, "ONEOS BOOTED", 0xFF7AE582U, 2);
+        draw_text(term_x + 16, term_y + 74, "TYPE HELP", 0xFF8AB4F8U, 2);
+        draw_text(term_x + 16, term_y + 100, "DRAG TITLEBAR", 0xFF8AB4F8U, 2);
+        if (term_reply[0]) {
+            draw_text(term_x + 16, term_y + 140, term_reply, 0xFFFFD166U, 2);
+        }
+        draw_text(term_x + 16, term_y + 180, ">", 0xFF7AE582U, 2);
+        draw_text(term_x + 34, term_y + 180, term_line, 0xFFFFFFFFU, 2);
+        fill_rect(term_x + 34 + term_len * 12, term_y + 179, 10, 18, 0xFF7AE582U);
+    }
 
     /* Start menu popup */
     if (menu_open) {
@@ -438,7 +460,7 @@ static void render_desktop(void) {
         draw_border(10, (int)FB_H - 180, 190, 134, 0xFF60A5FAU);
         draw_text(24, (int)FB_H - 164, "FRACTAL", 0xFFFFFFFFU, 2);
         draw_text(24, (int)FB_H - 128, "TERMINAL", 0xFFFFFFFFU, 2);
-        draw_text(24, (int)FB_H - 92,  "CLOSE MENU", 0xFFCBD5E1U, 2);
+        draw_text(24, (int)FB_H - 92,  "FILES", 0xFF95D5B2U, 2);
     }
 
     /* Bottom taskbar */
@@ -573,6 +595,8 @@ int gpu_input_init(void) {
 
     str_set(term_line, "", sizeof(term_line));
     str_set(term_reply, "", sizeof(term_reply));
+    str_set(files_buf, "", sizeof(files_buf));
+    str_set(files_preview, "", sizeof(files_preview));
     compute_mandelbrot();
     render_desktop();
 
@@ -615,6 +639,10 @@ static void handle_event(const virtio_input_ev_t *ev, int *dirty_full, int *dirt
             term_x = cur_x - drag_ox;
             term_y = cur_y - drag_oy;
             *dirty_full = 1;
+        } else if (mouse_down && dragging == 3) {
+            files_x = cur_x - drag_ox;
+            files_y = cur_y - drag_oy;
+            *dirty_full = 1;
         }
     } else if (ev->type == EV_KEY && ev->code == BTN_LEFT) {
         if (ev->value == 1) {
@@ -626,25 +654,49 @@ static void handle_event(const virtio_input_ev_t *ev, int *dirty_full, int *dirt
                 *dirty_full = 1;
             } else if (menu_open && cur_x >= 10 && cur_x <= 200 && cur_y >= (int)FB_H - 180 && cur_y <= (int)FB_H - 46) {
                 if (cur_y < (int)FB_H - 140) frac_visible = 1;
+                else if (cur_y < (int)FB_H - 104) term_visible = 1;
+                else {
+                    files_visible = 1;
+                    (void)fs_list_dir(files_buf, sizeof(files_buf));
+                    (void)fs_read_file("README", files_preview, sizeof(files_preview));
+                }
                 menu_open = 0;
+                *dirty_full = 1;
+            /* Close buttons [X] */
+            } else if (term_visible && cur_x >= term_x + 354 && cur_x <= term_x + 372 &&
+                       cur_y >= term_y + 6 && cur_y <= term_y + 24) {
+                term_visible = 0;
+                *dirty_full = 1;
+            } else if (files_visible && cur_x >= files_x + 334 && cur_x <= files_x + 352 &&
+                       cur_y >= files_y + 6 && cur_y <= files_y + 24) {
+                files_visible = 0;
                 *dirty_full = 1;
             } else if (frac_visible && cur_x >= frac_x + ww - 26 && cur_x <= frac_x + ww - 8 &&
                        cur_y >= frac_y + 7 && cur_y <= frac_y + 25) {
                 frac_visible = 0;
                 *dirty_full = 1;
+            /* Titlebar dragging */
+            } else if (term_visible && cur_x >= term_x && cur_x <= term_x + 380 &&
+                       cur_y >= term_y && cur_y <= term_y + 30) {
+                dragging = 2; drag_ox = cur_x - term_x; drag_oy = cur_y - term_y;
+            } else if (files_visible && cur_x >= files_x && cur_x <= files_x + 360 &&
+                       cur_y >= files_y && cur_y <= files_y + 30) {
+                dragging = 3; drag_ox = cur_x - files_x; drag_oy = cur_y - files_y;
             } else if (frac_visible && cur_x >= frac_x && cur_x <= frac_x + ww &&
                        cur_y >= frac_y && cur_y <= frac_y + 32) {
                 dragging = 1; drag_ox = cur_x - frac_x; drag_oy = cur_y - frac_y;
-            } else if (cur_x >= term_x && cur_x <= term_x + 380 &&
-                       cur_y >= term_y && cur_y <= term_y + 30) {
-                dragging = 2; drag_ox = cur_x - term_x; drag_oy = cur_y - term_y;
-            } else if (cur_x >= 28 && cur_x <= 84 && cur_y >= 132 && cur_y <= 188) {
-                /* FILES icon -> list OneFS root directory in terminal */
-                if (fs_list_dir(term_reply, sizeof(term_reply)) <= 0) {
-                    str_set(term_reply, "EMPTY DISK", sizeof(term_reply));
+            /* Desktop icons: click to open each app! */
+            } else if (cur_x >= 28 && cur_x <= 84 && cur_y >= 32 && cur_y <= 112) {
+                term_visible = 1;
+                *dirty_full = 1;
+            } else if (cur_x >= 28 && cur_x <= 84 && cur_y >= 132 && cur_y <= 212) {
+                files_visible = 1;
+                (void)fs_list_dir(files_buf, sizeof(files_buf));
+                if (fs_read_file("README", files_preview, sizeof(files_preview)) < 0) {
+                    str_set(files_preview, "NO README", sizeof(files_preview));
                 }
                 *dirty_full = 1;
-            } else if (cur_x >= 28 && cur_x <= 84 && cur_y >= 232 && cur_y <= 288) {
+            } else if (cur_x >= 28 && cur_x <= 84 && cur_y >= 232 && cur_y <= 312) {
                 frac_visible = 1;
                 *dirty_full = 1;
             } else if (menu_open) {
