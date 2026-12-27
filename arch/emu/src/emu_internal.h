@@ -94,6 +94,10 @@ int emu_dev_irq_pending(one_emu_t *e);
 int emu_mmu_translate(one_emu_t *e, uint64_t va, int acc, unsigned el, uint64_t *pa_out, uint32_t *fsc_out);
 int emu_mmu_translate_attr(one_emu_t *e, uint64_t va, int acc, unsigned el, uint64_t *pa_out, uint32_t *fsc_out, uint8_t *attr_out);
 
+/* Scalar FP & FP/SIMD load/store (fp.c). */
+int emu_exec_fp_ldst(one_emu_t *e, uint32_t insn);
+int emu_exec_fp_scalar(one_emu_t *e, uint64_t pc, uint32_t insn);
+
 /* Performance model: cache, branch predictor, pipeline timing (perf.c). */
 void emu_perf_enable(one_emu_t *e);
 int emu_perf_config_cache(one_emu_t *e, const char *spec);

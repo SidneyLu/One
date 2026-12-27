@@ -76,6 +76,8 @@ static int sysreg_read(one_emu_t *e, uint32_t key, uint64_t *val_out) {
     switch (key) {
     case SYS_KEY(3,3,4,2,0):  *val_out = (uint64_t)(e->st.pstate & 0xF0000000u); return 0; /* NZCV */
     case SYS_KEY(3,3,4,2,1):  *val_out = (uint64_t)(e->st.pstate & 0x000003C0u); return 0; /* DAIF */
+    case SYS_KEY(3,3,4,4,0):  *val_out = (uint64_t)e->st.fpcr; return 0; /* FPCR */
+    case SYS_KEY(3,3,4,4,1):  *val_out = (uint64_t)e->st.fpsr; return 0; /* FPSR */
     case SYS_KEY(3,3,13,0,2): *val_out = e->st.tpidr_el0; return 0;
     case SYS_KEY(3,3,13,0,3): *val_out = e->st.tpidrro_el0; return 0;
     case SYS_KEY(3,3,14,0,0): *val_out = CNTFRQ_HZ; return 0;
@@ -148,6 +150,8 @@ static int sysreg_write(one_emu_t *e, uint32_t key, uint64_t val) {
     case SYS_KEY(3,3,4,2,1):
         e->st.pstate = (e->st.pstate & ~0x000003C0u) | ((uint32_t)val & 0x000003C0u);
         return 0;
+    case SYS_KEY(3,3,4,4,0): e->st.fpcr = (uint32_t)val; return 0;
+    case SYS_KEY(3,3,4,4,1): e->st.fpsr = (uint32_t)val; return 0;
     case SYS_KEY(3,3,13,0,2): e->st.tpidr_el0 = val; return 0;
     case SYS_KEY(3,3,14,2,0): e->st.cntp_cval_el0 = e->cntpct + (uint64_t)(int64_t)(int32_t)val; return 0;
     case SYS_KEY(3,3,14,2,1): e->st.cntp_ctl_el0 = val & 3ULL; return 0;
