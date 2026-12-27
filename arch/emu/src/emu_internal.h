@@ -98,6 +98,10 @@ int emu_mmu_translate_attr(one_emu_t *e, uint64_t va, int acc, unsigned el, uint
 int emu_exec_fp_ldst(one_emu_t *e, uint32_t insn);
 int emu_exec_fp_scalar(one_emu_t *e, uint64_t pc, uint32_t insn);
 
+/* NEON / Advanced SIMD (neon.c) and SVE2 (sve.c). */
+int emu_exec_neon(one_emu_t *e, uint32_t insn);
+int emu_exec_sve(one_emu_t *e, uint32_t insn);
+
 /* Performance model: cache, branch predictor, pipeline timing (perf.c). */
 void emu_perf_enable(one_emu_t *e);
 int emu_perf_config_cache(one_emu_t *e, const char *spec);

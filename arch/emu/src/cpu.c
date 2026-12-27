@@ -1374,7 +1374,8 @@ static int step_one(one_emu_t *e) {
     } else if ((op0 & 0x7u) == 0x5u) {
         rc = exec_dp_reg(e, pc, insn);
     } else if ((op0 & 0x7u) == 0x7u) {
-        rc = emu_exec_fp_scalar(e, pc, insn);
+        if (emu_exec_neon(e, insn) == 0) rc = 0;
+        else rc = emu_exec_fp_scalar(e, pc, insn);
     } else if (!e->user_mode) {
         emu_take_exception(e, 0x00u, 0, pc, 0, 0);
         rc = 0;
