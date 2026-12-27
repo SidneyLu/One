@@ -65,6 +65,34 @@ void trap_sync(trapframe_t *tf) {
     uint64_t esr = sys_read_esr();
     uint64_t far = sys_read_far();
     uint32_t ec = (uint32_t)((esr >> 26) & 0x3FU);
+    if (ec == 0x15U) { /* SVC from AArch64 EL0 */
+        uint64_t num = tf->x[8];
+        if (num == 64UL) { /* SYS_write */
+            uint64_t fd = tf->x[0];
+            const char *buf = (const char *)(uintptr_t)tf->x[1];
+            uint64_t len = tf->x[2];
+            if (fd == 1UL || fd == 2UL) {
+                for (uint64_t i = 0; i < len; i++) {
+                    if (buf[i] == '\n') uart_putc('\r');
+                    uart_putc(buf[i]);
+                }
+                tf->x[0] = len;
+            } else {
+                tf->x[0] = (uint64_t)(-9); /* EBADF */
+            }
+            return;
+        }
+        if (num == 93UL || num == 94UL) { /* SYS_exit / SYS_exit_group */
+            proc_exit((int)tf->x[0]);
+            return;
+        }
+        if (num == 172UL) { /* SYS_getpid */
+            tf->x[0] = (uint64_t)proc_current_pid();
+            return;
+        }
+        tf->x[0] = (uint64_t)(-38); /* ENOSYS */
+        return;
+    }
     kprintf("sync trap: ec=0x%x esr=0x%llx far=0x%llx elr=0x%llx\n",
             ec, (unsigned long long)esr, (unsigned long long)far, (unsigned long long)tf->elr);
     panic("unhandled synchronous exception");
