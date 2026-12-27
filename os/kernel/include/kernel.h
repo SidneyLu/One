@@ -35,6 +35,12 @@ void irq_enable(void);
 void irq_disable(void);
 void cpu_wfi(void);
 
+/* Physical memory allocator (pmm.c) */
+void     pmm_init(void);
+void    *pmm_alloc(void);
+void     pmm_free(void *page);
+uint64_t pmm_free_count(void);
+
 /* Entry */
 void kmain(void);
 
