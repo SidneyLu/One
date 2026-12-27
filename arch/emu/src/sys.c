@@ -249,8 +249,27 @@ int emu_exec_sys(one_emu_t *e, uint64_t pc, uint32_t insn, uint64_t *next_pc) {
         return 0;
     }
 
-    /* SYS (TLBI/IC/DC/AT) - no-op in emu-07, AT wired in emu-09 */
+    /* SYS (TLBI/IC/DC/AT) */
     if ((insn & 0xFFD80000u) == 0xD5080000u) {
+        unsigned op1 = (insn >> 16) & 7u;
+        unsigned crn = (insn >> 12) & 15u;
+        unsigned crm = (insn >> 8) & 15u;
+        unsigned op2 = (insn >> 5) & 7u;
+        unsigned rt = insn & 31u;
+        /* AT S1E1R/W, S1E0R/W (CRn=7, CRm=8) */
+        if (crn == 7u && crm == 8u) {
+            uint64_t va = (rt == 31) ? 0ULL : e->st.x[rt];
+            int acc = (op2 & 1u) ? 1 : 0;
+            unsigned el = (op1 == 0u && op2 < 2u) ? 1u : 0u;
+            uint64_t pa = 0;
+            uint32_t fsc = 0;
+            uint8_t attr = 0;
+            if (emu_mmu_translate_attr(e, va, acc, el, &pa, &fsc, &attr) == 0) {
+                e->par_el1 = ((uint64_t)attr << 56) | (pa & 0x0000FFFFFFFFF000ULL);
+            } else {
+                e->par_el1 = ((uint64_t)fsc << 1) | 1ULL;
+            }
+        }
         return 0;
     }
 

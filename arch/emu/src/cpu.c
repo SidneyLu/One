@@ -606,7 +606,26 @@ static int exec_branch_sys(one_emu_t *e, uint64_t pc, uint32_t insn, uint64_t *n
     return unimpl(pc, insn);
 }
 
+static int tr_data(one_emu_t *e, uint64_t va, int is_write, uint64_t *pa_out) {
+    if (e->user_mode || !(e->st.sctlr_el1 & 1ULL)) {
+        *pa_out = va;
+        return 0;
+    }
+    unsigned el = (e->st.pstate >> 2) & 3u;
+    uint32_t fsc = 0;
+    if (emu_mmu_translate(e, va, is_write ? 1 : 0, el, pa_out, &fsc) != 0) {
+        uint32_t ec = (el == 0u) ? 0x24u : 0x25u;
+        uint32_t iss = ((uint32_t)(is_write ? 1 : 0) << 6) | fsc;
+        emu_take_exception(e, ec, iss, e->st.pc, va, 0);
+        return 1; /* trapped */
+    }
+    return 0;
+}
+
 static int mem_read_sized(one_emu_t *e, uint64_t addr, unsigned size, uint64_t *out) {
+    uint64_t pa = addr;
+    if (tr_data(e, addr, 0, &pa) != 0) return -2;
+    addr = pa;
     switch (size) {
     case 0: {
         uint8_t v = 0;
@@ -634,6 +653,9 @@ static int mem_read_sized(one_emu_t *e, uint64_t addr, unsigned size, uint64_t *
 }
 
 static int mem_write_sized(one_emu_t *e, uint64_t addr, unsigned size, uint64_t val) {
+    uint64_t pa = addr;
+    if (tr_data(e, addr, 1, &pa) != 0) return -2;
+    addr = pa;
     switch (size) {
     case 0: return emu_mem_write8(e, addr, (uint8_t)val);
     case 1: return emu_mem_write16(e, addr, (uint16_t)val);
@@ -645,11 +667,14 @@ static int mem_write_sized(one_emu_t *e, uint64_t addr, unsigned size, uint64_t 
 
 static int do_ldst_single(one_emu_t *e, uint64_t addr, unsigned size, unsigned opc, unsigned rt) {
     if (opc == 0) { /* STR / STRB / STRH */
-        return mem_write_sized(e, addr, size, get_x(&e->st, rt));
+        int r = mem_write_sized(e, addr, size, get_x(&e->st, rt));
+        return (r == -2) ? 0 : r;
     }
     if (opc == 1) { /* LDR / LDRB / LDRH */
         uint64_t v = 0;
-        if (mem_read_sized(e, addr, size, &v) != 0) return -1;
+        int r = mem_read_sized(e, addr, size, &v);
+        if (r == -2) return 0;
+        if (r != 0) return -1;
         set_x(&e->st, rt, v, size == 3);
         return 0;
     }
@@ -659,7 +684,9 @@ static int do_ldst_single(one_emu_t *e, uint64_t addr, unsigned size, unsigned o
         }
         int sf = (opc == 2) ? 1 : 0;
         uint64_t v = 0;
-        if (mem_read_sized(e, addr, size, &v) != 0) return -1;
+        int r = mem_read_sized(e, addr, size, &v);
+        if (r == -2) return 0;
+        if (r != 0) return -1;
         if (size == 0) {
             set_x(&e->st, rt, (uint64_t)(int64_t)(int8_t)v, sf);
             return 0;
@@ -1288,8 +1315,20 @@ static int step_one(one_emu_t *e) {
         }
     }
     uint64_t pc = e->st.pc;
+    uint64_t fetch_pa = pc;
+    if (!e->user_mode && (e->st.sctlr_el1 & 1ULL)) {
+        unsigned el = (e->st.pstate >> 2) & 3u;
+        uint32_t fsc = 0;
+        if (emu_mmu_translate(e, pc, 2, el, &fetch_pa, &fsc) != 0) {
+            emu_take_exception(e, (el == 0u) ? 0x20u : 0x21u, fsc, pc, pc, 0);
+            e->st.pc = e->exc_next_pc;
+            e->exc_taken = 0;
+            e->cntpct++;
+            return ONE_EMU_OK;
+        }
+    }
     uint32_t insn = 0;
-    if (emu_mem_read32(e, pc, &insn) != ONE_EMU_OK) {
+    if (emu_mem_read32(e, fetch_pa, &insn) != ONE_EMU_OK) {
         e->error = 1;
         return ONE_EMU_ERROR;
     }
