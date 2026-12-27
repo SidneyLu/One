@@ -218,8 +218,10 @@ module one_cpu_top #(parameter int VLEN = 128) (
         end
         // SBFM / BFM / UBFM
         else if ((insn & 32'h1f80_0000) == 32'h1300_0000) begin
-            logic [63:0] src = insn[31] ? get_x(rn) : {32'd0, get_x(rn)[31:0]};
-            logic [63:0] dst = (insn[30:29] == 2'd1) ? (insn[31] ? get_x(rd) : {32'd0, get_x(rd)[31:0]}) : 64'd0;
+            logic [63:0] rnv = get_x(rn);
+            logic [63:0] rdv = get_x(rd);
+            logic [63:0] src = insn[31] ? rnv : {32'd0, rnv[31:0]};
+            logic [63:0] dst = (insn[30:29] == 2'd1) ? (insn[31] ? rdv : {32'd0, rdv[31:0]}) : 64'd0;
             logic [63:0] rsrc = shift_val(src, 2'd3, insn[21:16], insn[31]);
             logic [63:0] bot = (dst & ~bm_wmask) | (rsrc & bm_wmask);
             logic [63:0] top = src[insn[15:10]] ? 64'hffff_ffff_ffff_ffff : 64'd0;
@@ -304,7 +306,8 @@ module one_cpu_top #(parameter int VLEN = 128) (
         end
         // Data-processing 1-source (RBIT/REV16/REV32/REV/CLZ/CLS)
         else if ((insn & 32'h5fe0_0000) == 32'h5ac0_0000) begin
-            logic [63:0] s = insn[31] ? get_x(rn) : {32'd0, get_x(rn)[31:0]};
+            logic [63:0] rnv = get_x(rn);
+            logic [63:0] s = insn[31] ? rnv : {32'd0, rnv[31:0]};
             int w = insn[31] ? 64 : 32;
             wb_en = (rd != 5'd31);
             unique case (insn[15:10])
@@ -338,8 +341,10 @@ module one_cpu_top #(parameter int VLEN = 128) (
                     end
                 end
                 6'd8, 6'd9, 6'd10, 6'd11: begin
+                    logic [63:0] shv;
+                    shv    = get_x(rm);
                     wb_en  = (rd != 5'd31);
-                    wb_val = shift_val(get_x(rn), insn[11:10], get_x(rm)[5:0], insn[31]);
+                    wb_val = shift_val(get_x(rn), insn[11:10], shv[5:0], insn[31]);
                 end
                 default: ;
             endcase
@@ -382,14 +387,16 @@ module one_cpu_top #(parameter int VLEN = 128) (
         end
         // CBZ / CBNZ
         else if ((insn & 32'h7e00_0000) == 32'h3400_0000) begin
-            logic [63:0] v = insn[31] ? get_x(rd) : {32'd0, get_x(rd)[31:0]};
+            logic [63:0] rdv = get_x(rd);
+            logic [63:0] v = insn[31] ? rdv : {32'd0, rdv[31:0]};
             if (insn[24] ? (v != 64'd0) : (v == 64'd0))
                 next_pc = pc + sext64({43'd0, insn[23:5], 2'b00}, 21);
         end
         // TBZ / TBNZ
         else if ((insn & 32'h7e00_0000) == 32'h3600_0000) begin
             logic [5:0] bp = {insn[31], insn[23:19]};
-            logic bitv = (get_x(rd) >> bp) & 1'b1;
+            logic [63:0] btmp = get_x(rd) >> bp;
+            logic bitv = btmp[0];
             if (insn[24] ? bitv : ~bitv)
                 next_pc = pc + sext64({48'd0, insn[18:5], 2'b00}, 16);
         end
@@ -401,7 +408,11 @@ module one_cpu_top #(parameter int VLEN = 128) (
         // Literal load (LDR/LDRSW)
         else if ((insn & 32'h3f00_0000) == 32'h1800_0000) begin
             mem_addr = pc + sext64({43'd0, insn[23:5], 2'b00}, 21);
-            if (insn[31:30] == 2'd0) begin wb_en = (rd != 5'd31); wb_val = {32'd0, mem_rd_sized(mem_addr, 2'd2)[31:0]}; end
+            if (insn[31:30] == 2'd0) begin
+                logic [63:0] lv = mem_rd_sized(mem_addr, 2'd2);
+                wb_en = (rd != 5'd31);
+                wb_val = {32'd0, lv[31:0]};
+            end
             else if (insn[31:30] == 2'd1) begin wb_en = (rd != 5'd31); wb_val = mem_rd_sized(mem_addr, 2'd3); end
             else if (insn[31:30] == 2'd2) begin wb_en = (rd != 5'd31); wb_val = sext64(mem_rd_sized(mem_addr, 2'd2), 32); end
         end

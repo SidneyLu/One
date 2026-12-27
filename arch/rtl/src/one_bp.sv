@@ -65,16 +65,16 @@ module one_bp #(
             ghr    <= '0;
             ras_sp <= '0;
             for (i = 0; i < BTB_ENTRIES; i = i + 1) begin
-                btb_valid[i]  <= 1'b0;
-                btb_tag[i]    <= 64'd0;
-                btb_target[i] <= 64'd0;
-                btb_is_ret[i] <= 1'b0;
+                btb_valid[i]  = 1'b0;
+                btb_tag[i]    = 64'd0;
+                btb_target[i] = 64'd0;
+                btb_is_ret[i] = 1'b0;
             end
             for (i = 0; i < PHT_SIZE; i = i + 1) begin
-                pht[i] <= 2'b10; // weakly taken
+                pht[i] = 2'b10; // weakly taken
             end
             for (i = 0; i < RAS_DEPTH; i = i + 1) begin
-                ras[i] <= 64'd0;
+                ras[i] = 64'd0;
             end
         end else if (upd_valid) begin
             btb_valid[u_btb_idx]  <= 1'b1;
