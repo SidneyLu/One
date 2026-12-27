@@ -94,6 +94,20 @@ typedef struct {
     SDL_Renderer *sdl_ren;
     SDL_Texture  *sdl_tex;
 #endif
+    /* virtio-input slots 3 (keyboard) and 4 (tablet) */
+    struct {
+        uint32_t dev_feat_sel;
+        uint32_t drv_feat_sel;
+        uint32_t queue_sel;
+        uint32_t queue_num;
+        uint32_t queue_ready;
+        uint64_t queue_desc;
+        uint64_t queue_avail;
+        uint64_t queue_used;
+        uint32_t irq_status;
+        uint32_t status;
+        uint16_t last_avail;
+    } vi[2];
 } emu_dev_t;
 
 int emu_dev_init(one_emu_t *e) {
@@ -648,13 +662,80 @@ static void virtio_gpu_process_queue(one_emu_t *e, emu_dev_t *d) {
     }
 }
 
+#ifdef ONE_USE_SDL2
+static void virtio_input_push(one_emu_t *e, emu_dev_t *d, int idx, uint16_t type, uint16_t code, int32_t value) {
+    if (idx < 0 || idx > 1 || !d->vi[idx].queue_ready || d->vi[idx].queue_num == 0) return;
+    uint16_t avail_idx = 0;
+    if (v_rd16(e, d->vi[idx].queue_avail + 2, &avail_idx) != ONE_EMU_OK) return;
+    if (d->vi[idx].last_avail == avail_idx) return; /* no free event buffer */
+
+    uint16_t slot = (uint16_t)(d->vi[idx].last_avail % d->vi[idx].queue_num);
+    uint16_t head = 0;
+    if (v_rd16(e, d->vi[idx].queue_avail + 4 + (uint64_t)slot * 2, &head) != ONE_EMU_OK) return;
+
+    uint64_t desc_addr = d->vi[idx].queue_desc + (uint64_t)head * 16ULL;
+    uint64_t buf_pa = 0;
+    if (v_rd64(e, desc_addr, &buf_pa) != ONE_EMU_OK) return;
+
+    struct { uint16_t type; uint16_t code; int32_t value; } ev = { type, code, value };
+    (void)one_emu_write_phys(e, buf_pa, &ev, sizeof(ev));
+
+    uint16_t used_idx = 0;
+    v_rd16(e, d->vi[idx].queue_used + 2, &used_idx);
+    uint64_t elem = d->vi[idx].queue_used + 4 + (uint64_t)(used_idx % d->vi[idx].queue_num) * 8ULL;
+    v_wr32(e, elem, (uint32_t)head);
+    v_wr32(e, elem + 4, (uint32_t)sizeof(ev));
+    v_wr16(e, d->vi[idx].queue_used + 2, (uint16_t)(used_idx + 1u));
+    d->vi[idx].last_avail++;
+    d->vi[idx].irq_status |= 1u;
+}
+
+static uint16_t sdl_key_to_evdev(SDL_Keycode sym) {
+    switch (sym) {
+    case SDLK_q: return 16; case SDLK_w: return 17; case SDLK_e: return 18; case SDLK_r: return 19;
+    case SDLK_t: return 20; case SDLK_y: return 21; case SDLK_u: return 22; case SDLK_i: return 23;
+    case SDLK_o: return 24; case SDLK_p: return 25;
+    case SDLK_a: return 30; case SDLK_s: return 31; case SDLK_d: return 32; case SDLK_f: return 33;
+    case SDLK_g: return 34; case SDLK_h: return 35; case SDLK_j: return 36; case SDLK_k: return 37;
+    case SDLK_l: return 38;
+    case SDLK_z: return 44; case SDLK_x: return 45; case SDLK_c: return 46; case SDLK_v: return 47;
+    case SDLK_b: return 48; case SDLK_n: return 49; case SDLK_m: return 50;
+    case SDLK_SPACE:     return 57;
+    case SDLK_BACKSPACE: return 14;
+    case SDLK_RETURN:    return 28;
+    default: return 0;
+    }
+}
+#endif
+
 void emu_dev_poll_gui(one_emu_t *e, int *should_quit) {
 #ifdef ONE_USE_SDL2
     emu_dev_t *d = (emu_dev_t *)e->dev;
     if (!d || !d->sdl_win) return;
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
-        if (ev.type == SDL_QUIT && should_quit) *should_quit = 1;
+        if (ev.type == SDL_QUIT && should_quit) {
+            *should_quit = 1;
+        } else if (ev.type == SDL_MOUSEMOTION) {
+            int32_t ax = (int32_t)((ev.motion.x * 32767) / (d->fb_width > 1 ? (int)(d->fb_width - 1) : 1023));
+            int32_t ay = (int32_t)((ev.motion.y * 32767) / (d->fb_height > 1 ? (int)(d->fb_height - 1) : 767));
+            if (ax < 0) ax = 0;
+            if (ax > 32767) ax = 32767;
+            if (ay < 0) ay = 0;
+            if (ay > 32767) ay = 32767;
+            virtio_input_push(e, d, 1, 3, 0, ax); /* EV_ABS ABS_X */
+            virtio_input_push(e, d, 1, 3, 1, ay); /* EV_ABS ABS_Y */
+        } else if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
+            virtio_input_push(e, d, 1, 1, 0x110, 1); /* BTN_LEFT press */
+        } else if (ev.type == SDL_MOUSEBUTTONUP && ev.button.button == SDL_BUTTON_LEFT) {
+            virtio_input_push(e, d, 1, 1, 0x110, 0); /* BTN_LEFT release */
+        } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat) {
+            uint16_t kc = sdl_key_to_evdev(ev.key.keysym.sym);
+            if (kc) virtio_input_push(e, d, 0, 1, kc, 1);
+        } else if (ev.type == SDL_KEYUP) {
+            uint16_t kc = sdl_key_to_evdev(ev.key.keysym.sym);
+            if (kc) virtio_input_push(e, d, 0, 1, kc, 0);
+        }
     }
 #else
     (void)e; (void)should_quit;
@@ -696,16 +777,37 @@ static uint64_t virtio_mmio_gpu(one_emu_t *e, emu_dev_t *d, uint64_t off, int is
     return 0;
 }
 
-static uint64_t virtio_mmio_input(uint64_t off, int is_write) {
+static uint64_t virtio_mmio_input(emu_dev_t *d, int idx, uint64_t off, int is_write, uint64_t wdata) {
+    if (idx < 0 || idx > 1) return 0;
     if (!is_write) {
         switch (off) {
         case 0x000: return 0x74726976u;
         case 0x004: return 2u;
         case 0x008: return 18u; /* DeviceID: 18 = input */
         case 0x00C: return 0x554d4551u;
+        case 0x010: return (d->vi[idx].dev_feat_sel == 1u) ? 1u : 0u;
         case 0x034: return VIRTIO_QUEUE_MAX;
+        case 0x044: return d->vi[idx].queue_ready;
+        case 0x060: return d->vi[idx].irq_status;
+        case 0x070: return d->vi[idx].status;
         default: return 0;
         }
+    }
+    switch (off) {
+    case 0x014: d->vi[idx].dev_feat_sel = (uint32_t)wdata; break;
+    case 0x024: d->vi[idx].drv_feat_sel = (uint32_t)wdata; break;
+    case 0x030: d->vi[idx].queue_sel = (uint32_t)wdata; break;
+    case 0x038: d->vi[idx].queue_num = (uint32_t)wdata; break;
+    case 0x044: d->vi[idx].queue_ready = (uint32_t)wdata & 1u; break;
+    case 0x064: d->vi[idx].irq_status &= ~(uint32_t)wdata; break;
+    case 0x070: d->vi[idx].status = (uint32_t)wdata; break;
+    case 0x080: d->vi[idx].queue_desc  = (d->vi[idx].queue_desc  & 0xFFFFFFFF00000000ULL) | (uint32_t)wdata; break;
+    case 0x084: d->vi[idx].queue_desc  = (d->vi[idx].queue_desc  & 0x00000000FFFFFFFFULL) | ((uint64_t)(uint32_t)wdata << 32); break;
+    case 0x090: d->vi[idx].queue_avail = (d->vi[idx].queue_avail & 0xFFFFFFFF00000000ULL) | (uint32_t)wdata; break;
+    case 0x094: d->vi[idx].queue_avail = (d->vi[idx].queue_avail & 0x00000000FFFFFFFFULL) | ((uint64_t)(uint32_t)wdata << 32); break;
+    case 0x0A0: d->vi[idx].queue_used  = (d->vi[idx].queue_used  & 0xFFFFFFFF00000000ULL) | (uint32_t)wdata; break;
+    case 0x0A4: d->vi[idx].queue_used  = (d->vi[idx].queue_used  & 0x00000000FFFFFFFFULL) | ((uint64_t)(uint32_t)wdata << 32); break;
+    default: break;
     }
     return 0;
 }
@@ -729,7 +831,7 @@ uint64_t emu_dev_mmio(one_emu_t *e, uint64_t paddr, int size, int is_write, uint
         if (slot == 2 && d->gui_enabled)
             return virtio_mmio_gpu(e, d, off, is_write, wdata);
         if ((slot == 3 || slot == 4) && d->gui_enabled)
-            return virtio_mmio_input(off, is_write);
+            return virtio_mmio_input(d, (int)(slot - 3), off, is_write, wdata);
         if (!is_write) {
             if (off == 0x000) return 0x74726976u; /* MagicValue "virt" */
             if (off == 0x004) return 2u;          /* Version 2 (modern) */
