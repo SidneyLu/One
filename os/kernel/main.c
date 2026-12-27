@@ -8,9 +8,11 @@ void kmain(void) {
     timer_init();
     pmm_init();
     vm_init();
+    proc_init();
     irq_enable();
     while (timer_get_ticks() < 3) {
         cpu_wfi();
     }
+    proc_start_init();
     psci_system_off();
 }

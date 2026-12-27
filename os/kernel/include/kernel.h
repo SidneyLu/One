@@ -50,6 +50,12 @@ int      vm_map_page(uint64_t *l0, uint64_t va, uint64_t pa, uint64_t flags);
 void     vm_switch_ttbr0(uint64_t pa);
 void     vm_tlbi_all(void);
 
+/* Processes & scheduler (proc.c) */
+void proc_init(void);
+void proc_start_init(void);
+int  proc_current_pid(void);
+void proc_exit(int code);
+
 /* Entry */
 void kmain(void);
 
