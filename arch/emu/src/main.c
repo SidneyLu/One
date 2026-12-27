@@ -7,7 +7,7 @@
 
 static void usage(void) {
     fputs("usage: one-emu --system X.elf [--mem SIZE] [--semihosting] [--trace-commit F] [--max-insns N]\n"
-          "               [--debug] [--itrace] [--ftrace]\n"
+          "               [--debug] [--itrace] [--ftrace] [--gdb tcp:PORT]\n"
           "       one-emu --version\n",
           stderr);
 }
@@ -58,6 +58,7 @@ static int parse_u64(const char *s, uint64_t *out) {
 int main(int argc, char **argv) {
     const char *elf_path = NULL;
     const char *trace_path = NULL;
+    const char *gdb_spec = NULL;
     uint64_t mem_size = ONE_EMU_DEFAULT_MEM_SIZE;
     uint64_t max_insns = 0;
     int has_max_insns = 0;
@@ -90,6 +91,12 @@ int main(int argc, char **argv) {
             itrace = 1;
         } else if (strcmp(arg, "--ftrace") == 0) {
             ftrace = 1;
+        } else if (strcmp(arg, "--gdb") == 0) {
+            if (++i >= argc) {
+                fprintf(stderr, "one-emu: error: missing argument for --gdb\n");
+                return 1;
+            }
+            gdb_spec = argv[i];
         } else if (strcmp(arg, "--trace-commit") == 0) {
             if (++i >= argc) {
                 fprintf(stderr, "one-emu: error: missing argument for --trace-commit\n");
@@ -160,7 +167,9 @@ int main(int argc, char **argv) {
     }
 
     int exit_code = 0;
-    if (debug_mode) {
+    if (gdb_spec) {
+        exit_code = emu_gdb_serve(emu, gdb_spec);
+    } else if (debug_mode) {
         exit_code = emu_dbg_repl(emu);
     } else {
         uint64_t executed = 0;

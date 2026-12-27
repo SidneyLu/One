@@ -52,5 +52,6 @@ void emu_dbg_free(one_emu_t *e);
 void emu_dbg_ftrace_call(one_emu_t *e, uint64_t pc, uint64_t target);
 void emu_dbg_ftrace_ret(one_emu_t *e, uint64_t pc, uint64_t target);
 int emu_dbg_repl(one_emu_t *e);
+int emu_gdb_serve(one_emu_t *e, const char *spec);
 
 #endif /* ONE_EMU_INTERNAL_H */
