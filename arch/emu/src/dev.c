@@ -34,6 +34,23 @@ typedef struct {
     uint32_t uart_cr;
     uint32_t uart_imsc;
     uint32_t uart_ris;
+
+    /* virtio-mmio slot 0: virtio-blk */
+    FILE    *blk_fp;
+    uint64_t blk_sectors;
+    uint32_t v_dev_feat_sel;
+    uint32_t v_drv_feat_sel;
+    uint32_t v_drv_feat[2];
+    uint32_t v_queue_sel;
+    uint32_t v_queue_num;
+    uint32_t v_queue_ready;
+    uint64_t v_queue_desc;
+    uint64_t v_queue_avail;
+    uint64_t v_queue_used;
+    uint32_t v_irq_status;
+    uint32_t v_status;
+    uint32_t v_config_gen;
+    uint16_t v_last_avail;
 } emu_dev_t;
 
 int emu_dev_init(one_emu_t *e) {
@@ -46,8 +63,24 @@ int emu_dev_init(one_emu_t *e) {
 }
 
 void emu_dev_free(one_emu_t *e) {
-    free(e->dev);
+    emu_dev_t *d = (emu_dev_t *)e->dev;
+    if (d && d->blk_fp) fclose(d->blk_fp);
+    free(d);
     e->dev = NULL;
+}
+
+int emu_dev_attach_disk(one_emu_t *e, const char *path) {
+    emu_dev_t *d = (emu_dev_t *)e->dev;
+    if (!d || !path) return -1;
+    FILE *fp = fopen(path, "r+b");
+    if (!fp) return -1;
+    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return -1; }
+    long sz = ftell(fp);
+    if (sz < 0) { fclose(fp); return -1; }
+    if (d->blk_fp) fclose(d->blk_fp);
+    d->blk_fp = fp;
+    d->blk_sectors = (uint64_t)sz / 512ULL;
+    return 0;
 }
 
 int emu_dev_is_mmio(uint64_t paddr) {
@@ -177,6 +210,198 @@ static uint64_t uart_mmio(emu_dev_t *d, uint64_t off, int is_write, uint64_t wda
     }
 }
 
+#define VIRTIO_BLK_INTID   48
+#define VIRTIO_QUEUE_MAX   256u
+#define VIRTIO_DESC_F_NEXT 1u
+#define VIRTIO_DESC_F_WR   2u
+#define VIRTIO_BLK_T_IN    0u
+#define VIRTIO_BLK_T_OUT   1u
+#define VIRTIO_BLK_T_FLUSH 4u
+
+static int virtio_read_bytes(one_emu_t *e, uint64_t pa, void *buf, uint32_t len) {
+    return (one_emu_read_phys(e, pa, buf, len) == ONE_EMU_OK) ? 0 : -1;
+}
+
+static int virtio_write_bytes(one_emu_t *e, uint64_t pa, const void *buf, uint32_t len) {
+    return (one_emu_write_phys(e, pa, buf, len) == ONE_EMU_OK) ? 0 : -1;
+}
+
+static int v_rd16(one_emu_t *e, uint64_t pa, uint16_t *out) { return one_emu_read_phys(e, pa, out, 2); }
+static int v_rd32(one_emu_t *e, uint64_t pa, uint32_t *out) { return one_emu_read_phys(e, pa, out, 4); }
+static int v_rd64(one_emu_t *e, uint64_t pa, uint64_t *out) { return one_emu_read_phys(e, pa, out, 8); }
+static void v_wr8(one_emu_t *e, uint64_t pa, uint8_t v)   { (void)one_emu_write_phys(e, pa, &v, 1); }
+static void v_wr16(one_emu_t *e, uint64_t pa, uint16_t v) { (void)one_emu_write_phys(e, pa, &v, 2); }
+static void v_wr32(one_emu_t *e, uint64_t pa, uint32_t v) { (void)one_emu_write_phys(e, pa, &v, 4); }
+
+static void virtio_blk_process_queue(one_emu_t *e, emu_dev_t *d) {
+    if (!d->blk_fp || !d->v_queue_ready || d->v_queue_num == 0) return;
+    if (!(d->v_status & 0x04u)) return; /* DRIVER_OK */
+
+    uint16_t avail_idx = 0;
+    if (v_rd16(e, d->v_queue_avail + 2, &avail_idx) != ONE_EMU_OK) return;
+
+    int completed = 0;
+    while (d->v_last_avail != avail_idx) {
+        uint16_t slot = (uint16_t)(d->v_last_avail % d->v_queue_num);
+        uint16_t head = 0;
+        if (v_rd16(e, d->v_queue_avail + 4 + (uint64_t)slot * 2, &head) != ONE_EMU_OK)
+            break;
+
+        /* Walk descriptor chain: header (16B), data (0..N), status (1B). */
+        uint16_t idx = head;
+        uint64_t hdr_addr = 0, status_addr = 0;
+        uint32_t hdr_len = 0, status_len = 0;
+        struct { uint64_t addr; uint32_t len; uint16_t flags; } data[16];
+        int ndata = 0;
+        int step = 0;
+
+        for (int iter = 0; iter < (int)VIRTIO_QUEUE_MAX; iter++) {
+            uint64_t daddr = d->v_queue_desc + (uint64_t)idx * 16ULL;
+            uint64_t addr = 0;
+            uint32_t len = 0;
+            uint16_t flags = 0, next = 0;
+            if (v_rd64(e, daddr, &addr) != ONE_EMU_OK ||
+                v_rd32(e, daddr + 8, &len) != ONE_EMU_OK ||
+                v_rd16(e, daddr + 12, &flags) != ONE_EMU_OK ||
+                v_rd16(e, daddr + 14, &next) != ONE_EMU_OK)
+                break;
+
+            if (step == 0) {
+                hdr_addr = addr;
+                hdr_len = len;
+            } else if (!(flags & VIRTIO_DESC_F_NEXT)) {
+                status_addr = addr;
+                status_len = len;
+            } else if (ndata < 16) {
+                data[ndata].addr = addr;
+                data[ndata].len = len;
+                data[ndata].flags = flags;
+                ndata++;
+            }
+            step++;
+            if (!(flags & VIRTIO_DESC_F_NEXT)) break;
+            idx = next;
+        }
+
+        uint8_t status_byte = 1; /* VIRTIO_BLK_S_IOERR */
+        uint32_t written_len = 0;
+        if (hdr_len >= 16 && status_len >= 1) {
+            uint32_t req_type = 0;
+            uint64_t sector = 0;
+            if (v_rd32(e, hdr_addr, &req_type) == ONE_EMU_OK &&
+                v_rd64(e, hdr_addr + 8, &sector) == ONE_EMU_OK) {
+                if (req_type == VIRTIO_BLK_T_FLUSH) {
+                    fflush(d->blk_fp);
+                    status_byte = 0;
+                } else if (req_type == VIRTIO_BLK_T_IN || req_type == VIRTIO_BLK_T_OUT) {
+                    uint64_t off = sector * 512ULL;
+                    int ok = (fseek(d->blk_fp, (long)off, SEEK_SET) == 0);
+                    for (int i = 0; ok && i < ndata; i++) {
+                        uint8_t *tmp = (uint8_t *)malloc(data[i].len);
+                        if (!tmp) { ok = 0; break; }
+                        if (req_type == VIRTIO_BLK_T_IN) {
+                            size_t n = fread(tmp, 1, data[i].len, d->blk_fp);
+                            if (n < data[i].len) memset(tmp + n, 0, data[i].len - n);
+                            if (virtio_write_bytes(e, data[i].addr, tmp, data[i].len) != 0) ok = 0;
+                            else written_len += data[i].len;
+                        } else {
+                            if (virtio_read_bytes(e, data[i].addr, tmp, data[i].len) != 0) ok = 0;
+                            else if (fwrite(tmp, 1, data[i].len, d->blk_fp) != data[i].len) ok = 0;
+                        }
+                        free(tmp);
+                    }
+                    if (req_type == VIRTIO_BLK_T_OUT && ok) fflush(d->blk_fp);
+                    status_byte = ok ? 0u : 1u;
+                } else {
+                    status_byte = 2u; /* VIRTIO_BLK_S_UNSUPP */
+                }
+            }
+            v_wr8(e, status_addr, status_byte);
+            written_len += 1u;
+        }
+
+        uint16_t used_idx = 0;
+        v_rd16(e, d->v_queue_used + 2, &used_idx);
+        uint64_t elem = d->v_queue_used + 4 + (uint64_t)(used_idx % d->v_queue_num) * 8ULL;
+        v_wr32(e, elem, (uint32_t)head);
+        v_wr32(e, elem + 4, written_len);
+        v_wr16(e, d->v_queue_used + 2, (uint16_t)(used_idx + 1u));
+
+        d->v_last_avail++;
+        completed = 1;
+    }
+
+    if (completed) {
+        d->v_irq_status |= 1u;
+        emu_dev_set_irq(e, VIRTIO_BLK_INTID, 1);
+    }
+}
+
+static uint64_t virtio_mmio_blk(one_emu_t *e, emu_dev_t *d, uint64_t off, int size, int is_write, uint64_t wdata) {
+    if (off >= 0x100) {
+        /* virtio-blk config space: capacity (uint64_t at 0x100). */
+        uint64_t coff = off - 0x100;
+        if (!is_write && coff < 8) {
+            uint64_t v = d->blk_sectors >> (coff * 8);
+            if (size == 1) return v & 0xFFu;
+            if (size == 2) return v & 0xFFFFu;
+            if (size == 4) return v & 0xFFFFFFFFu;
+            return v;
+        }
+        return 0;
+    }
+    if (!is_write) {
+        switch (off) {
+        case 0x000: return 0x74726976u; /* MagicValue "virt" */
+        case 0x004: return 2u;          /* Version 2 */
+        case 0x008: return 2u;          /* DeviceID: 2 = block */
+        case 0x00C: return 0x554d4551u; /* VendorID "QEMU" */
+        case 0x010:
+            if (d->v_dev_feat_sel == 1u) return 1u; /* VIRTIO_F_VERSION_1 (bit 32) */
+            return 0u;
+        case 0x034: return VIRTIO_QUEUE_MAX;
+        case 0x044: return d->v_queue_ready;
+        case 0x060: return d->v_irq_status;
+        case 0x070: return d->v_status;
+        case 0x0FC: return d->v_config_gen;
+        default: return 0;
+        }
+    }
+    switch (off) {
+    case 0x014: d->v_dev_feat_sel = (uint32_t)wdata; break;
+    case 0x020:
+        if (d->v_drv_feat_sel < 2u) d->v_drv_feat[d->v_drv_feat_sel] = (uint32_t)wdata;
+        break;
+    case 0x024: d->v_drv_feat_sel = (uint32_t)wdata; break;
+    case 0x030: d->v_queue_sel = (uint32_t)wdata; break;
+    case 0x038: d->v_queue_num = (uint32_t)wdata; break;
+    case 0x044: d->v_queue_ready = (uint32_t)wdata & 1u; break;
+    case 0x050: virtio_blk_process_queue(e, d); break;
+    case 0x064:
+        d->v_irq_status &= ~(uint32_t)wdata;
+        if (d->v_irq_status == 0) emu_dev_set_irq(e, VIRTIO_BLK_INTID, 0);
+        break;
+    case 0x070:
+        d->v_status = (uint32_t)wdata;
+        if (d->v_status == 0) {
+            d->v_queue_ready = 0;
+            d->v_irq_status = 0;
+            d->v_last_avail = 0;
+            d->v_queue_desc = d->v_queue_avail = d->v_queue_used = 0;
+            emu_dev_set_irq(e, VIRTIO_BLK_INTID, 0);
+        }
+        break;
+    case 0x080: d->v_queue_desc  = (d->v_queue_desc  & 0xFFFFFFFF00000000ULL) | (uint32_t)wdata; break;
+    case 0x084: d->v_queue_desc  = (d->v_queue_desc  & 0x00000000FFFFFFFFULL) | ((uint64_t)(uint32_t)wdata << 32); break;
+    case 0x090: d->v_queue_avail = (d->v_queue_avail & 0xFFFFFFFF00000000ULL) | (uint32_t)wdata; break;
+    case 0x094: d->v_queue_avail = (d->v_queue_avail & 0x00000000FFFFFFFFULL) | ((uint64_t)(uint32_t)wdata << 32); break;
+    case 0x0A0: d->v_queue_used  = (d->v_queue_used  & 0xFFFFFFFF00000000ULL) | (uint32_t)wdata; break;
+    case 0x0A4: d->v_queue_used  = (d->v_queue_used  & 0x00000000FFFFFFFFULL) | ((uint64_t)(uint32_t)wdata << 32); break;
+    default: break;
+    }
+    return 0;
+}
+
 uint64_t emu_dev_mmio(one_emu_t *e, uint64_t paddr, int size, int is_write, uint64_t wdata) {
     emu_dev_t *d = (emu_dev_t *)e->dev;
     if (!d) return 0;
@@ -187,7 +412,10 @@ uint64_t emu_dev_mmio(one_emu_t *e, uint64_t paddr, int size, int is_write, uint
     if (paddr >= UART_BASE && paddr < UART_BASE + UART_SIZE)
         return uart_mmio(d, paddr - UART_BASE, is_write, wdata);
     if (paddr >= VIRTIO_BASE && paddr < VIRTIO_END) {
-        uint64_t off = (paddr - VIRTIO_BASE) & 0x1FFULL;
+        uint64_t slot = (paddr - VIRTIO_BASE) / 0x200ULL;
+        uint64_t off  = (paddr - VIRTIO_BASE) & 0x1FFULL;
+        if (slot == 0 && d->blk_fp)
+            return virtio_mmio_blk(e, d, off, size, is_write, wdata);
         if (!is_write) {
             if (off == 0x000) return 0x74726976u; /* MagicValue "virt" */
             if (off == 0x004) return 2u;          /* Version 2 (modern) */

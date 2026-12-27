@@ -60,6 +60,7 @@ int main(int argc, char **argv) {
     const char *elf_path = NULL;
     const char *trace_path = NULL;
     const char *gdb_spec = NULL;
+    const char *disk_path = NULL;
     uint64_t mem_size = ONE_EMU_DEFAULT_MEM_SIZE;
     uint64_t max_insns = 0;
     int has_max_insns = 0;
@@ -111,6 +112,12 @@ int main(int argc, char **argv) {
                 return 1;
             }
             gdb_spec = argv[i];
+        } else if (strcmp(arg, "--disk") == 0) {
+            if (++i >= argc) {
+                fprintf(stderr, "one-emu: error: missing argument for --disk\n");
+                return 1;
+            }
+            disk_path = argv[i];
         } else if (strcmp(arg, "--trace-commit") == 0) {
             if (++i >= argc) {
                 fprintf(stderr, "one-emu: error: missing argument for --trace-commit\n");
@@ -163,6 +170,11 @@ int main(int argc, char **argv) {
         emu->cfg.flags &= ~ONE_EMU_F_DEVICES_ONLY;
     } else {
         if (one_emu_load_elf(emu, elf_path, &entry) != ONE_EMU_OK) {
+            one_emu_destroy(emu);
+            return 1;
+        }
+        if (disk_path && emu_dev_attach_disk(emu, disk_path) != 0) {
+            fprintf(stderr, "one-emu: error: cannot attach disk '%s'\n", disk_path);
             one_emu_destroy(emu);
             return 1;
         }
