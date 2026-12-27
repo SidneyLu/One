@@ -8,6 +8,7 @@
 static void usage(void) {
     fputs("usage: one-emu --system X.elf [--mem SIZE] [--semihosting] [--trace-commit F] [--max-insns N]\n"
           "               [--debug] [--itrace] [--ftrace] [--gdb tcp:PORT]\n"
+          "       one-emu --user X.elf [ARGS...] [--trace-commit F] [--max-insns N]\n"
           "       one-emu --version\n",
           stderr);
 }
@@ -66,12 +67,25 @@ int main(int argc, char **argv) {
     int debug_mode = 0;
     int itrace = 0;
     int ftrace = 0;
+    int user_mode = 0;
+    int user_argc = 0;
+    char **user_argv = NULL;
 
     for (int i = 1; i < argc; i++) {
         const char *arg = argv[i];
         if (strcmp(arg, "--version") == 0) {
             printf("one-emu version %s\n", one_emu_version());
             return 0;
+        } else if (strcmp(arg, "--user") == 0) {
+            if (++i >= argc) {
+                fprintf(stderr, "one-emu: error: missing argument for --user\n");
+                return 1;
+            }
+            user_mode = 1;
+            elf_path = argv[i];
+            user_argc = argc - i;
+            user_argv = &argv[i];
+            break;
         } else if (strcmp(arg, "--system") == 0) {
             if (++i >= argc) {
                 fprintf(stderr, "one-emu: error: missing argument for --system\n");
@@ -120,7 +134,7 @@ int main(int argc, char **argv) {
     }
 
     if (!elf_path) {
-        fprintf(stderr, "one-emu: error: --system <elf> is required\n");
+        fprintf(stderr, "one-emu: error: --system <elf> or --user <elf> is required\n");
         usage();
         return 1;
     }
@@ -129,7 +143,7 @@ int main(int argc, char **argv) {
     memset(&cfg, 0, sizeof(cfg));
     cfg.mem_base = ONE_EMU_DEFAULT_MEM_BASE;
     cfg.mem_size = mem_size;
-    cfg.flags = semihosting ? ONE_EMU_F_SEMIHOSTING : 0;
+    cfg.flags = (semihosting ? ONE_EMU_F_SEMIHOSTING : 0) | (user_mode ? ONE_EMU_F_DEVICES_ONLY : 0);
 
     one_emu_t *emu = one_emu_create(&cfg);
     if (!emu) {
@@ -137,11 +151,23 @@ int main(int argc, char **argv) {
     }
 
     uint64_t entry = 0;
-    if (one_emu_load_elf(emu, elf_path, &entry) != ONE_EMU_OK) {
-        one_emu_destroy(emu);
-        return 1;
+    if (user_mode) {
+        uint64_t init_sp = 0;
+        if (emu_user_init(emu, elf_path, user_argc, user_argv, &entry, &init_sp) != ONE_EMU_OK) {
+            one_emu_destroy(emu);
+            return 1;
+        }
+        one_emu_reset(emu, entry);
+        emu->st.pstate = 0; /* EL0t, SPSel = 0 */
+        emu->st.sp_el0 = init_sp;
+        emu->cfg.flags &= ~ONE_EMU_F_DEVICES_ONLY;
+    } else {
+        if (one_emu_load_elf(emu, elf_path, &entry) != ONE_EMU_OK) {
+            one_emu_destroy(emu);
+            return 1;
+        }
+        one_emu_reset(emu, entry);
     }
-    one_emu_reset(emu, entry);
 
     FILE *trace_fp = NULL;
     int close_trace = 0;

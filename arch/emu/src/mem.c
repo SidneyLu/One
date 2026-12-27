@@ -26,6 +26,9 @@ static int check_ram_range(one_emu_t *e, uint64_t paddr, size_t len, uint64_t *o
 }
 
 int one_emu_read_phys(one_emu_t *e, uint64_t paddr, void *buf, size_t len) {
+    if (e && e->user_mode) {
+        return emu_user_read(e, paddr, buf, len);
+    }
     uint64_t off = 0;
     if (check_ram_range(e, paddr, len, &off) != 0) {
         return ONE_EMU_ERROR;
@@ -37,6 +40,9 @@ int one_emu_read_phys(one_emu_t *e, uint64_t paddr, void *buf, size_t len) {
 }
 
 int one_emu_write_phys(one_emu_t *e, uint64_t paddr, const void *buf, size_t len) {
+    if (e && e->user_mode) {
+        return emu_user_write(e, paddr, buf, len);
+    }
     uint64_t off = 0;
     if (check_ram_range(e, paddr, len, &off) != 0) {
         return ONE_EMU_ERROR;

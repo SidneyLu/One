@@ -28,7 +28,9 @@ struct one_emu {
     unsigned excl_size;
     int itrace;
     int ftrace;
-    void *dbg; /* opaque emu_dbg_t* */
+    int user_mode;
+    void *dbg;  /* opaque emu_dbg_t* */
+    void *user; /* opaque emu_user_t* */
 };
 
 /* Memory helpers (mem.c). Return 0 on success, -1 on fault. */
@@ -53,5 +55,12 @@ void emu_dbg_ftrace_call(one_emu_t *e, uint64_t pc, uint64_t target);
 void emu_dbg_ftrace_ret(one_emu_t *e, uint64_t pc, uint64_t target);
 int emu_dbg_repl(one_emu_t *e);
 int emu_gdb_serve(one_emu_t *e, const char *spec);
+
+/* User-mode Linux emulation (user.c). */
+int emu_user_init(one_emu_t *e, const char *elf_path, int argc, char **argv, uint64_t *entry_pc, uint64_t *init_sp);
+void emu_user_free(one_emu_t *e);
+int emu_user_read(one_emu_t *e, uint64_t addr, void *buf, size_t len);
+int emu_user_write(one_emu_t *e, uint64_t addr, const void *buf, size_t len);
+int emu_user_syscall(one_emu_t *e);
 
 #endif /* ONE_EMU_INTERNAL_H */

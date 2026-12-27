@@ -541,6 +541,14 @@ static int exec_branch_sys(one_emu_t *e, uint64_t pc, uint32_t insn, uint64_t *n
         }
     }
 
+    /* Exception generation: SVC #imm16 */
+    if ((insn & 0xFFE0001Fu) == 0xD4000001u) {
+        if (e->user_mode) {
+            return emu_user_syscall(e);
+        }
+        return unimpl(pc, insn);
+    }
+
     /* Exception generation: HLT #imm16 */
     if ((insn & 0xFFE0001Fu) == 0xD4400000u) {
         uint32_t imm16 = (insn >> 5) & 0xFFFFu;
@@ -1318,6 +1326,7 @@ void one_emu_destroy(one_emu_t *e) {
     if (!e) {
         return;
     }
+    emu_user_free(e);
     emu_dbg_free(e);
     free(e->ram);
     free(e);
