@@ -301,6 +301,11 @@ int main(int argc, char **argv) {
                 break;
             }
             executed++;
+            if (gui_mode && (executed & 0xFFFFULL) == 0ULL) {
+                int quit = 0;
+                emu_dev_poll_gui(emu, &quit);
+                if (quit) break;
+            }
         }
     }
 

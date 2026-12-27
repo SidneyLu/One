@@ -70,6 +70,7 @@ uint64_t fpu_max_vl_bits(void);
 
 /* GPU & input drivers (gpu_input.c) */
 int gpu_input_init(void);
+int gpu_desktop_ready(void);
 
 /* Entry */
 void kmain(void);

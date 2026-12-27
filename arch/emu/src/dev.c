@@ -1,6 +1,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef ONE_USE_SDL2
+#include <SDL2/SDL.h>
+#endif
 
 #include "emu_internal.h"
 
@@ -82,6 +85,15 @@ typedef struct {
     uint64_t vg_queue_used;
     uint32_t fb_width;
     uint32_t fb_height;
+    uint64_t vg_backing_pa;
+    uint32_t vg_backing_len;
+    uint16_t vg_last_avail;
+    uint32_t *vg_host_fb;
+#ifdef ONE_USE_SDL2
+    SDL_Window   *sdl_win;
+    SDL_Renderer *sdl_ren;
+    SDL_Texture  *sdl_tex;
+#endif
 } emu_dev_t;
 
 int emu_dev_init(one_emu_t *e) {
@@ -97,6 +109,15 @@ void emu_dev_free(one_emu_t *e) {
     emu_dev_t *d = (emu_dev_t *)e->dev;
     if (d && d->blk_fp) fclose(d->blk_fp);
     if (d && d->pcap_fp) fclose(d->pcap_fp);
+    if (d) {
+#ifdef ONE_USE_SDL2
+        if (d->sdl_tex) SDL_DestroyTexture(d->sdl_tex);
+        if (d->sdl_ren) SDL_DestroyRenderer(d->sdl_ren);
+        if (d->sdl_win) SDL_DestroyWindow(d->sdl_win);
+        SDL_Quit();
+#endif
+        free(d->vg_host_fb);
+    }
     free(d);
     e->dev = NULL;
 }
@@ -539,10 +560,108 @@ int emu_dev_enable_gui(one_emu_t *e, int enable) {
     d->gui_enabled = enable;
     d->fb_width = 1024u;
     d->fb_height = 768u;
+    if (enable && !d->vg_host_fb) {
+        d->vg_host_fb = (uint32_t *)calloc((size_t)d->fb_width * (size_t)d->fb_height, 4u);
+    }
+#ifdef ONE_USE_SDL2
+    if (enable && !d->sdl_win) {
+        if (SDL_Init(SDL_INIT_VIDEO) == 0) {
+            d->sdl_win = SDL_CreateWindow("OneOS - one-emu",
+                SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                (int)d->fb_width, (int)d->fb_height, SDL_WINDOW_SHOWN);
+            if (d->sdl_win) {
+                d->sdl_ren = SDL_CreateRenderer(d->sdl_win, -1, SDL_RENDERER_SOFTWARE);
+                if (d->sdl_ren) {
+                    d->sdl_tex = SDL_CreateTexture(d->sdl_ren, SDL_PIXELFORMAT_ARGB8888,
+                        SDL_TEXTUREACCESS_STREAMING, (int)d->fb_width, (int)d->fb_height);
+                }
+            }
+        }
+    }
+#endif
     return 0;
 }
 
-static uint64_t virtio_mmio_gpu(emu_dev_t *d, uint64_t off, int is_write, uint64_t wdata) {
+static void virtio_gpu_present(emu_dev_t *d) {
+#ifdef ONE_USE_SDL2
+    if (d->sdl_tex && d->sdl_ren && d->vg_host_fb) {
+        SDL_UpdateTexture(d->sdl_tex, NULL, d->vg_host_fb, (int)(d->fb_width * 4u));
+        SDL_RenderClear(d->sdl_ren);
+        SDL_RenderCopy(d->sdl_ren, d->sdl_tex, NULL, NULL);
+        SDL_RenderPresent(d->sdl_ren);
+    }
+#else
+    (void)d;
+#endif
+}
+
+static void virtio_gpu_process_queue(one_emu_t *e, emu_dev_t *d) {
+    if (!d->vg_queue_ready || d->vg_queue_num == 0) return;
+    uint16_t avail_idx = 0;
+    if (v_rd16(e, d->vg_queue_avail + 2, &avail_idx) != ONE_EMU_OK) return;
+    while (d->vg_last_avail != avail_idx) {
+        uint16_t slot = (uint16_t)(d->vg_last_avail % d->vg_queue_num);
+        uint16_t head = 0;
+        if (v_rd16(e, d->vg_queue_avail + 4 + (uint64_t)slot * 2, &head) != ONE_EMU_OK) break;
+
+        uint64_t d0 = d->vg_queue_desc + (uint64_t)head * 16ULL;
+        uint64_t cmd_addr = 0; uint32_t cmd_len = 0; uint16_t flags = 0, next = 0;
+        v_rd64(e, d0, &cmd_addr); v_rd32(e, d0 + 8, &cmd_len);
+        v_rd16(e, d0 + 12, &flags); v_rd16(e, d0 + 14, &next);
+
+        uint32_t cmd_type = 0;
+        v_rd32(e, cmd_addr, &cmd_type);
+        if (cmd_type == 0x0101u) { /* RESOURCE_CREATE_2D */
+            uint32_t w = 0, h = 0;
+            v_rd32(e, cmd_addr + 32, &w);
+            v_rd32(e, cmd_addr + 36, &h);
+            if (w > 0 && h > 0) { d->fb_width = w; d->fb_height = h; }
+        } else if (cmd_type == 0x0106u) { /* RESOURCE_ATTACH_BACKING */
+            uint64_t pa = 0; uint32_t len = 0;
+            v_rd64(e, cmd_addr + 32, &pa);
+            v_rd32(e, cmd_addr + 40, &len);
+            d->vg_backing_pa = pa;
+            d->vg_backing_len = len;
+        } else if (cmd_type == 0x0105u && d->vg_backing_pa && d->vg_host_fb) { /* TRANSFER_TO_HOST_2D */
+            uint32_t bytes = d->fb_width * d->fb_height * 4u;
+            if (bytes > d->vg_backing_len && d->vg_backing_len > 0) bytes = d->vg_backing_len;
+            (void)one_emu_read_phys(e, d->vg_backing_pa, d->vg_host_fb, bytes);
+        } else if (cmd_type == 0x0104u) { /* RESOURCE_FLUSH */
+            virtio_gpu_present(d);
+        }
+
+        if (flags & VIRTIO_DESC_F_NEXT) {
+            uint64_t d1 = d->vg_queue_desc + (uint64_t)next * 16ULL;
+            uint64_t resp_addr = 0;
+            v_rd64(e, d1, &resp_addr);
+            v_wr32(e, resp_addr, 0x1100u); /* VIRTIO_GPU_RESP_OK_NODATA */
+        }
+
+        uint16_t used_idx = 0;
+        v_rd16(e, d->vg_queue_used + 2, &used_idx);
+        uint64_t elem = d->vg_queue_used + 4 + (uint64_t)(used_idx % d->vg_queue_num) * 8ULL;
+        v_wr32(e, elem, (uint32_t)head);
+        v_wr32(e, elem + 4, 24u);
+        v_wr16(e, d->vg_queue_used + 2, (uint16_t)(used_idx + 1u));
+        d->vg_last_avail++;
+        d->vg_irq_status |= 1u;
+    }
+}
+
+void emu_dev_poll_gui(one_emu_t *e, int *should_quit) {
+#ifdef ONE_USE_SDL2
+    emu_dev_t *d = (emu_dev_t *)e->dev;
+    if (!d || !d->sdl_win) return;
+    SDL_Event ev;
+    while (SDL_PollEvent(&ev)) {
+        if (ev.type == SDL_QUIT && should_quit) *should_quit = 1;
+    }
+#else
+    (void)e; (void)should_quit;
+#endif
+}
+
+static uint64_t virtio_mmio_gpu(one_emu_t *e, emu_dev_t *d, uint64_t off, int is_write, uint64_t wdata) {
     if (!is_write) {
         switch (off) {
         case 0x000: return 0x74726976u;
@@ -563,6 +682,7 @@ static uint64_t virtio_mmio_gpu(emu_dev_t *d, uint64_t off, int is_write, uint64
     case 0x030: d->vg_queue_sel = (uint32_t)wdata; break;
     case 0x038: d->vg_queue_num = (uint32_t)wdata; break;
     case 0x044: d->vg_queue_ready = (uint32_t)wdata & 1u; break;
+    case 0x050: virtio_gpu_process_queue(e, d); break;
     case 0x064: d->vg_irq_status &= ~(uint32_t)wdata; break;
     case 0x070: d->vg_status = (uint32_t)wdata; break;
     case 0x080: d->vg_queue_desc  = (d->vg_queue_desc  & 0xFFFFFFFF00000000ULL) | (uint32_t)wdata; break;
@@ -607,7 +727,7 @@ uint64_t emu_dev_mmio(one_emu_t *e, uint64_t paddr, int size, int is_write, uint
         if (slot == 1 && d->net_enabled)
             return virtio_mmio_net(e, d, off, size, is_write, wdata);
         if (slot == 2 && d->gui_enabled)
-            return virtio_mmio_gpu(d, off, is_write, wdata);
+            return virtio_mmio_gpu(e, d, off, is_write, wdata);
         if ((slot == 3 || slot == 4) && d->gui_enabled)
             return virtio_mmio_input(off, is_write);
         if (!is_write) {

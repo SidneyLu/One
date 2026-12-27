@@ -100,5 +100,11 @@ void proc_exit(int code) {
         procs[current_pid].state = PROC_ZOMBIE;
         procs[current_pid].exit_code = code;
     }
+    if (gpu_desktop_ready()) {
+        kprintf("[gui] desktop running (close window to exit)\n");
+        for (;;) {
+            cpu_wfi();
+        }
+    }
     psci_system_off();
 }
