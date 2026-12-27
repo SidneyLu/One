@@ -1,0 +1,10 @@
+# Weak symbols: strong beats weak regardless of order; undefined weak resolves to 0.
+# RUN: %mc -triple=aarch64 -filetype=obj %S/Inputs/weak_main.s -o %t.main.o
+# RUN: %mc -triple=aarch64 -filetype=obj %S/Inputs/weak_defs.s -o %t.weak.o
+# RUN: %mc -triple=aarch64 -filetype=obj %S/Inputs/strong.s -o %t.strong.o
+# RUN: %mc -triple=aarch64 -filetype=obj %S/Inputs/sys.s -o %t.sys.o
+# RUN: %ld -static %t.main.o %t.weak.o %t.strong.o %t.sys.o -o %t.exe
+# RUN: %run_user %t.exe | FileCheck %s
+# RUN: %ld -static %t.main.o %t.strong.o %t.weak.o %t.sys.o -o %t2.exe
+# RUN: %run_user %t2.exe | FileCheck %s
+# CHECK: weak ok

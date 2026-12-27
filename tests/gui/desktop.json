@@ -1,0 +1,10 @@
+{
+  "name": "desktop",
+  "timeout": 90,
+  "steps": [
+    {"wait": "@gui ready width=1024 height=768"},
+    {"key": "ctrl-alt-t"},
+    {"wait": "@gui window-created .*app=term"},
+    {"screenshot": "bar", "mask": [[860, 736, 164, 32]], "tolerance": 0.02}
+  ]
+}

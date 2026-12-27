@@ -1,0 +1,6 @@
+{
+  "topology": "../topologies/routed.json",
+  "steps": [
+    {"node": "h1", "cmd": "ping -c 2 192.168.2.10", "rc": 0, "expect": "2 packets transmitted, 2 received", "timeout": 30}
+  ]
+}

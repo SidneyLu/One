@@ -1,0 +1,6 @@
+{
+  "format": "script",
+  "suffixes": [".py"],
+  "exclude": ["emu/perf/harness.py"],
+  "timeout": 120
+}

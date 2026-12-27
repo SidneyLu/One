@@ -1,0 +1,7 @@
+{
+  "format": "golden",
+  "target": "linux",
+  "features": "int",
+  "opt": "2",
+  "timeout": 60
+}

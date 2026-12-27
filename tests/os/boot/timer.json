@@ -1,0 +1,3 @@
+{
+  "steps": [{"wait": "^\\[irq\\] timer ok", "timeout": 30}]
+}

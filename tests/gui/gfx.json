@@ -1,0 +1,10 @@
+{
+  "name": "gfx",
+  "needs_wm": false,
+  "timeout": 60,
+  "steps": [
+    {"send": "gfxtest\n"},
+    {"wait": "@gui gfxtest-done", "timeout": 30},
+    {"screenshot": "screen", "tolerance": 0.0}
+  ]
+}

@@ -1,0 +1,7 @@
+# Every relocation type of docs/spec/abi.md §4, applied by the linker and checked at run time.
+# RUN: %mc -triple=aarch64 -mattr=+v9a -filetype=obj %S/Inputs/relocs_user.s -o %t.user.o
+# RUN: %mc -triple=aarch64 -filetype=obj %S/Inputs/relocs_defs.s -o %t.defs.o
+# RUN: %mc -triple=aarch64 -filetype=obj %S/Inputs/sys.s -o %t.sys.o
+# RUN: %ld -static %t.user.o %t.defs.o %t.sys.o -o %t.exe
+# RUN: %run_user %t.exe | FileCheck %s
+# CHECK: relocs ok

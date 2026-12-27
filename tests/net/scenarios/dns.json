@@ -1,0 +1,6 @@
+{
+  "net_conf": "dhcp\n",
+  "steps": [
+    {"cmd": "host one.local", "rc": 0, "expect": "one\\.local has address "}
+  ]
+}

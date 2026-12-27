@@ -1,0 +1,4 @@
+{
+  "timeout": 60,
+  "commands": ["echo gpu-ok"]
+}

@@ -1,0 +1,4 @@
+{
+  "net": "user",
+  "steps": [{"wait": "^\\[net\\] gateway 10\\.0\\.2\\.2 is 52:55:0a:00:02:02", "timeout": 30}]
+}

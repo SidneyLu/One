@@ -1,0 +1,9 @@
+{
+  "net_conf": "dhcp\n",
+  "files": {"www/index.html": "../www/index.html"},
+  "steps": [
+    {"cmd": "httpd 80 /www &", "rc": 0},
+    {"sleep": 300},
+    {"host": "http_get", "url": "http://127.0.0.1:8080/index.html", "expect": "Hello from One", "timeout": 10}
+  ]
+}

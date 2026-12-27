@@ -1,0 +1,15 @@
+child sees parent=1
+waitpid=1 exited=1 status=5
+signaled=1 sig=15
+child sees parent=1
+waitpid=1 exited=1 status=5
+signaled=1 sig=15
+child sees parent=1
+waitpid=1 exited=1 status=5
+signaled=1 sig=15
+child sees parent=1
+waitpid=1 exited=1 status=5
+signaled=1 sig=15
+wait-sum=33
+waitpid-nochild=1
+[exit 0]

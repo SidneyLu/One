@@ -1,0 +1,9 @@
+{
+  "topology": "../topologies/rip.json",
+  "steps": [
+    {"node": "r1", "cmd": "ripd &", "rc": 0},
+    {"node": "r2", "cmd": "ripd &", "rc": 0},
+    {"sleep": 12000},
+    {"node": "h1", "cmd": "ping -c 2 192.168.2.10", "rc": 0, "expect": "2 packets transmitted, 2 received", "timeout": 30}
+  ]
+}

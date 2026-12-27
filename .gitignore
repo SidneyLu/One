@@ -1,0 +1,24 @@
+# Build outputs
+/build/
+*.o
+*.a
+*.d
+*.elf
+*.bin
+*.img
+*.fst
+*.vcd
+*.pcap
+*.ppm
+!tests/gui/**/baseline/*.ppm
+
+# Python
+__pycache__/
+*.pyc
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

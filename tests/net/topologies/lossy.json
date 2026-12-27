@@ -1,0 +1,9 @@
+{
+  "segments": {
+    "wan": {"delay_ms": 5, "loss": 0.01}
+  },
+  "nodes": {
+    "recv": {"platform": "qemu", "ifs": [{"segment": "wan", "addr": "10.1.0.2/24"}]},
+    "send": {"platform": "qemu", "ifs": [{"segment": "wan", "addr": "10.1.0.1/24"}]}
+  }
+}

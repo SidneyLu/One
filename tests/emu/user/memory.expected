@@ -1,0 +1,7 @@
+brk grows: yes
+brk memory sum=8355840
+mmap ok: yes
+mmap zero-filled: yes
+mmap hash=8408aca52f620000
+munmap=0
+[exit 0]

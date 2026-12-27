@@ -1,0 +1,10 @@
+open ok: yes
+write=11
+lseek=0
+read=11 [hello file|]
+fstat=0 size=11
+close=0
+close again=-9
+open missing=-2
+write stdout=0
+[exit 0]

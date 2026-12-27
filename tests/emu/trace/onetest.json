@@ -1,0 +1,5 @@
+{
+  "format": "lit",
+  "suffixes": [".test", ".c"],
+  "timeout": 300
+}

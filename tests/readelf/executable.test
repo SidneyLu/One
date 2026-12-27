@@ -1,0 +1,44 @@
+# one-readelf on a linked executable: ELF header and program headers.
+# RUN: %ref_mc -triple=aarch64 -filetype=obj %tests/objdump/Inputs/obj.s -o %t.o
+# RUN: %ref_mc -triple=aarch64 -filetype=obj %tests/objdump/Inputs/external.s -o %t2.o
+# RUN: %ref_ld -static --image-base=0x400000 %t.o %t2.o -o %t.exe
+# RUN: %readelf -h -l %t.exe | FileCheck %s
+# AUTOCHECK: %ref_mc -triple=aarch64 -filetype=obj %tests/objdump/Inputs/obj.s -o %t.o && %ref_mc -triple=aarch64 -filetype=obj %tests/objdump/Inputs/external.s -o %t2.o && %ref_ld -static --image-base=0x400000 %t.o %t2.o -o %t.exe && %ref_readelf -h -l %t.exe
+# CHECK: ELF{{[[:space:]]+}}Header:
+# CHECK: Magic:{{[[:space:]]+}}7f{{[[:space:]]+}}45{{[[:space:]]+}}4c{{[[:space:]]+}}46{{[[:space:]]+}}02{{[[:space:]]+}}01{{[[:space:]]+}}01{{[[:space:]]+}}00{{[[:space:]]+}}00{{[[:space:]]+}}00{{[[:space:]]+}}00{{[[:space:]]+}}00{{[[:space:]]+}}00{{[[:space:]]+}}00{{[[:space:]]+}}00{{[[:space:]]+}}00
+# CHECK: Class:{{[[:space:]]+}}ELF64
+# CHECK: Data:{{[[:space:]]+}}2's{{[[:space:]]+}}complement,{{[[:space:]]+}}little{{[[:space:]]+}}endian
+# CHECK: Version:{{[[:space:]]+}}1{{[[:space:]]+}}(current)
+# CHECK: OS/ABI:{{[[:space:]]+}}UNIX{{[[:space:]]+}}-{{[[:space:]]+}}System{{[[:space:]]+}}V
+# CHECK: ABI{{[[:space:]]+}}Version:{{[[:space:]]+}}0
+# CHECK: Type:{{[[:space:]]+}}EXEC{{[[:space:]]+}}(Executable{{[[:space:]]+}}file)
+# CHECK: Machine:{{[[:space:]]+}}AArch64
+# CHECK: Version:{{[[:space:]]+}}0x1
+# CHECK: Entry{{[[:space:]]+}}point{{[[:space:]]+}}address:{{[[:space:]]+}}0x410168
+# CHECK: Start{{[[:space:]]+}}of{{[[:space:]]+}}program{{[[:space:]]+}}headers:{{[[:space:]]+}}64{{[[:space:]]+}}(bytes{{[[:space:]]+}}into{{[[:space:]]+}}file)
+# CHECK: Start{{[[:space:]]+}}of{{[[:space:]]+}}section{{[[:space:]]+}}headers:{{[[:space:]]+}}904{{[[:space:]]+}}(bytes{{[[:space:]]+}}into{{[[:space:]]+}}file)
+# CHECK: Flags:{{[[:space:]]+}}0x0
+# CHECK: Size{{[[:space:]]+}}of{{[[:space:]]+}}this{{[[:space:]]+}}header:{{[[:space:]]+}}64{{[[:space:]]+}}(bytes)
+# CHECK: Size{{[[:space:]]+}}of{{[[:space:]]+}}program{{[[:space:]]+}}headers:{{[[:space:]]+}}56{{[[:space:]]+}}(bytes)
+# CHECK: Number{{[[:space:]]+}}of{{[[:space:]]+}}program{{[[:space:]]+}}headers:{{[[:space:]]+}}5
+# CHECK: Size{{[[:space:]]+}}of{{[[:space:]]+}}section{{[[:space:]]+}}headers:{{[[:space:]]+}}64{{[[:space:]]+}}(bytes)
+# CHECK: Number{{[[:space:]]+}}of{{[[:space:]]+}}section{{[[:space:]]+}}headers:{{[[:space:]]+}}9
+# CHECK: Section{{[[:space:]]+}}header{{[[:space:]]+}}string{{[[:space:]]+}}table{{[[:space:]]+}}index:{{[[:space:]]+}}7
+# CHECK: Elf{{[[:space:]]+}}file{{[[:space:]]+}}type{{[[:space:]]+}}is{{[[:space:]]+}}EXEC{{[[:space:]]+}}(Executable{{[[:space:]]+}}file)
+# CHECK: Entry{{[[:space:]]+}}point{{[[:space:]]+}}0x410168
+# CHECK: There{{[[:space:]]+}}are{{[[:space:]]+}}5{{[[:space:]]+}}program{{[[:space:]]+}}headers,{{[[:space:]]+}}starting{{[[:space:]]+}}at{{[[:space:]]+}}offset{{[[:space:]]+}}64
+# CHECK: Program{{[[:space:]]+}}Headers:
+# CHECK: Type{{[[:space:]]+}}Offset{{[[:space:]]+}}VirtAddr{{[[:space:]]+}}PhysAddr{{[[:space:]]+}}FileSiz{{[[:space:]]+}}MemSiz{{[[:space:]]+}}Flg{{[[:space:]]+}}Align
+# CHECK: PHDR{{[[:space:]]+}}0x000040{{[[:space:]]+}}0x0000000000400040{{[[:space:]]+}}0x0000000000400040{{[[:space:]]+}}0x000118{{[[:space:]]+}}0x000118{{[[:space:]]+}}R{{[[:space:]]+}}0x8
+# CHECK: LOAD{{[[:space:]]+}}0x000000{{[[:space:]]+}}0x0000000000400000{{[[:space:]]+}}0x0000000000400000{{[[:space:]]+}}0x000168{{[[:space:]]+}}0x000168{{[[:space:]]+}}R{{[[:space:]]+}}0x10000
+# CHECK: LOAD{{[[:space:]]+}}0x000168{{[[:space:]]+}}0x0000000000410168{{[[:space:]]+}}0x0000000000410168{{[[:space:]]+}}0x000030{{[[:space:]]+}}0x000030{{[[:space:]]+}}R{{[[:space:]]+}}E{{[[:space:]]+}}0x10000
+# CHECK: LOAD{{[[:space:]]+}}0x000198{{[[:space:]]+}}0x0000000000420198{{[[:space:]]+}}0x0000000000420198{{[[:space:]]+}}0x000010{{[[:space:]]+}}0x000118{{[[:space:]]+}}RW{{[[:space:]]+}}0x10000
+# CHECK: GNU_STACK{{[[:space:]]+}}0x000000{{[[:space:]]+}}0x0000000000000000{{[[:space:]]+}}0x0000000000000000{{[[:space:]]+}}0x000000{{[[:space:]]+}}0x000000{{[[:space:]]+}}RW{{[[:space:]]+}}0x0
+# CHECK: Section{{[[:space:]]+}}to{{[[:space:]]+}}Segment{{[[:space:]]+}}mapping:
+# CHECK: Segment{{[[:space:]]+}}Sections...
+# CHECK: 00
+# CHECK: 01{{[[:space:]]+}}.rodata
+# CHECK: 02{{[[:space:]]+}}.text
+# CHECK: 03{{[[:space:]]+}}.data{{[[:space:]]+}}.bss
+# CHECK: 04
+# CHECK: None{{[[:space:]]+}}.comment{{[[:space:]]+}}.symtab{{[[:space:]]+}}.shstrtab{{[[:space:]]+}}.strtab

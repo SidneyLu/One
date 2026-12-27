@@ -1,0 +1,6 @@
+{
+  "topology": "../topologies/routed.json",
+  "steps": [
+    {"node": "h1", "cmd": "traceroute 192.168.2.10", "rc": 0, "expect": "192\\.168\\.1\\.1", "timeout": 30}
+  ]
+}

@@ -1,0 +1,5 @@
+linked list empty=1
+78 -> 55 -> 28 -> 15 -> 6 -> 2
+count 6 sum 184 max 78
+allocations 6 helper 100 empty=0
+[exit 6]

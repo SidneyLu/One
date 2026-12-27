@@ -1,0 +1,14 @@
+{
+  "name": "demos",
+  "timeout": 180,
+  "http": {"dir": "../net/www", "port": 18080},
+  "steps": [
+    {"wait": "@gui ready"},
+    {"key": "ctrl-alt-g"},
+    {"wait": "@gui fractal-done mode=scalar"},
+    {"wait": "@gui fractal-done mode=neon"},
+    {"wait": "@gui fractal-done mode=sve2"},
+    {"key": "ctrl-alt-b"},
+    {"wait": "@gui browser-loaded url=\"http://10\\.0\\.2\\.2:18080/.*\" status=200"}
+  ]
+}

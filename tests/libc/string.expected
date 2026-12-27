@@ -1,0 +1,25 @@
+memcpy=[hello world]
+memmove-overlap-right=[hehello worldxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx��]
+memmove-overlap-left=[hello worldldxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx��]
+memcmp=1 0 1
+memchr=6
+strlen=12 strnlen=5
+strcat=[abcdefghi]
+strncpy=97 0 0 #
+strcmp=1 1 0
+strncmp=0 1
+strchr=[/to/file]
+strrchr=[/file]
+strchr-nul=[found-terminator]
+strstr=[needle in it]
+strstr-miss=[NULL]
+strstr-empty=[abc]
+strspn=6 strcspn=5
+strpbrk=[=value;x]
+strdup=[duplicate]
+strndup=[truncate]
+token=[alpha]
+token=[beta]
+token=[gamma]
+strcasecmp=0 1 strncasecmp=0
+[exit 0]

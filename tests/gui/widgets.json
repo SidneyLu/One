@@ -1,0 +1,11 @@
+{
+  "name": "widgets",
+  "timeout": 90,
+  "steps": [
+    {"wait": "@gui ready"},
+    {"send": "widgetdemo\n"},
+    {"wait": "@gui widget name=\\S+ event=click"},
+    {"wait": "@gui widget name=\\S+ event=change"},
+    {"wait": "@gui widget name=\\S+ event=select"}
+  ]
+}

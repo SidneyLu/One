@@ -1,0 +1,8 @@
+# Undefined and duplicate symbols are errors (messages as in lld).
+# RUN: %mc -triple=aarch64 -filetype=obj %S/Inputs/undefined.s -o %t.u.o
+# RUN: not %ld -static %t.u.o -o %t.exe 2>&1 | FileCheck --check-prefix=UNDEF %s
+# RUN: %mc -triple=aarch64 -filetype=obj %S/Inputs/greet.s -o %t.g1.o
+# RUN: %mc -triple=aarch64 -filetype=obj %S/Inputs/greet.s -o %t.g2.o
+# RUN: not %ld -static %t.g1.o %t.g2.o -o %t.exe 2>&1 | FileCheck --check-prefix=DUP %s
+# UNDEF: error: undefined symbol: missing_fn
+# DUP: error: duplicate symbol: greet

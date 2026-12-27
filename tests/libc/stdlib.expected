@@ -1,0 +1,16 @@
+ctype alpha=52 digit=10 space=6 punct=32 xdigit=22 print=95
+toupper=Q tolower=q isupper=1 islower=0 iscntrl=1 isalnum=0
+atoi=-1234 42 atol=9876543210
+strtol=31 rest=[Z]
+strtol base0=16 8 10
+strtol base2=-11 base36=1295
+strtol overflow=1 errno=1
+strtoul=4294967296 strtoll=-9223372036854775807 strtoull=18446744073709551615
+abs=17 labs=123456789012
+qsort: -300 -7 0 5 5 19 42 1000
+qsort strings: apple banana cherry fig pear
+bsearch=5 missing=1
+rand repeatable=1 nonneg=1
+getenv=first
+unset=1
+[exit 0]

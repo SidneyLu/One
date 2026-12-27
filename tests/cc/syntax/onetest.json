@@ -1,0 +1,5 @@
+{
+  "format": "script",
+  "suffixes": [".py"],
+  "timeout": 300
+}

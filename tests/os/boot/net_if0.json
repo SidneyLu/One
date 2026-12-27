@@ -1,0 +1,4 @@
+{
+  "net": "user",
+  "steps": [{"wait": "^\\[net\\] if0 up mac 52:54:00:12:34:56", "timeout": 30}]
+}

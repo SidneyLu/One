@@ -1,0 +1,11 @@
+{
+  "name": "windows",
+  "timeout": 90,
+  "steps": [
+    {"wait": "@gui ready width=1024 height=768"},
+    {"send": "wintest\n"},
+    {"wait": "@gui window-created .*title=\"A\""},
+    {"wait": "@gui window-created .*title=\"B\""},
+    {"screenshot": "two", "tolerance": 0.02}
+  ]
+}

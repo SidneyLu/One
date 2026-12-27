@@ -1,0 +1,5 @@
+{
+  "net": "user",
+  "net_conf": "dhcp\n",
+  "steps": [{"wait": "^\\[net\\] dhcp if0 10\\.0\\.2\\.15/24", "timeout": 40}]
+}

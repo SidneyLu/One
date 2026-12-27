@@ -1,0 +1,17 @@
+# Linker script with high-half VMAs and physical LMAs (how OneOS links its kernel).
+# RUN: %mc -triple=aarch64 -filetype=obj %S/Inputs/kernel.s -o %t.o
+# RUN: %ld -T %S/Inputs/kernel.ld %t.o -o %t.elf
+# RUN: %ref_readelf -l %t.elf | FileCheck %s
+# RUN: %ref_readelf -s %t.elf | FileCheck --check-prefix=SYM %s
+# AUTOCHECK: %ref_mc -triple=aarch64 -filetype=obj %S/Inputs/kernel.s -o %t.o && %ref_ld -T %S/Inputs/kernel.ld %t.o -o %t.elf && %ref_readelf -l %t.elf
+# AUTOCHECK-SYM: %ref_mc -triple=aarch64 -filetype=obj %S/Inputs/kernel.s -o %t.o && %ref_ld -T %S/Inputs/kernel.ld %t.o -o %t.elf && %ref_readelf -s %t.elf | grep -E ' (_start|kmain|__bss_start|__bss_end|_end|kernel_size)$'
+# CHECK: LOAD{{[[:space:]]+}}{{0x[0-9a-f]+}}{{[[:space:]]+}}0xffff000040080000{{[[:space:]]+}}0x0000000040080000{{[[:space:]]+}}{{0x[0-9a-f]+}}{{[[:space:]]+}}0x000018{{[[:space:]]+}}R{{[[:space:]]+}}E{{[[:space:]]+}}{{0x[0-9a-f]+}}
+# CHECK: LOAD{{[[:space:]]+}}{{0x[0-9a-f]+}}{{[[:space:]]+}}0xffff000040081000{{[[:space:]]+}}0x0000000040081000{{[[:space:]]+}}{{0x[0-9a-f]+}}{{[[:space:]]+}}0x00000e{{[[:space:]]+}}R{{[[:space:]]+}}{{0x[0-9a-f]+}}
+# CHECK: LOAD{{[[:space:]]+}}{{0x[0-9a-f]+}}{{[[:space:]]+}}0xffff000040082000{{[[:space:]]+}}0x0000000040082000{{[[:space:]]+}}{{0x[0-9a-f]+}}{{[[:space:]]+}}0x000008{{[[:space:]]+}}RW{{[[:space:]]+}}{{0x[0-9a-f]+}}
+# CHECK: LOAD{{[[:space:]]+}}{{0x[0-9a-f]+}}{{[[:space:]]+}}0xffff000040082010{{[[:space:]]+}}0x0000000040082010{{[[:space:]]+}}{{0x[0-9a-f]+}}{{[[:space:]]+}}0x004000{{[[:space:]]+}}RW{{[[:space:]]+}}{{0x[0-9a-f]+}}
+# SYM-DAG: {{[0-9]+}}:{{[[:space:]]+}}ffff000040080000{{[[:space:]]+}}0{{[[:space:]]+}}NOTYPE{{[[:space:]]+}}GLOBAL{{[[:space:]]+}}DEFAULT{{[[:space:]]+}}{{[0-9]+}}{{[[:space:]]+}}_start
+# SYM-DAG: {{[0-9]+}}:{{[[:space:]]+}}ffff000040082010{{[[:space:]]+}}0{{[[:space:]]+}}NOTYPE{{[[:space:]]+}}GLOBAL{{[[:space:]]+}}DEFAULT{{[[:space:]]+}}{{[0-9]+}}{{[[:space:]]+}}__bss_start
+# SYM-DAG: {{[0-9]+}}:{{[[:space:]]+}}ffff000040086010{{[[:space:]]+}}0{{[[:space:]]+}}NOTYPE{{[[:space:]]+}}GLOBAL{{[[:space:]]+}}DEFAULT{{[[:space:]]+}}{{[0-9]+}}{{[[:space:]]+}}__bss_end
+# SYM-DAG: {{[0-9]+}}:{{[[:space:]]+}}ffff00004008000c{{[[:space:]]+}}0{{[[:space:]]+}}NOTYPE{{[[:space:]]+}}GLOBAL{{[[:space:]]+}}DEFAULT{{[[:space:]]+}}{{[0-9]+}}{{[[:space:]]+}}kmain
+# SYM-DAG: {{[0-9]+}}:{{[[:space:]]+}}ffff000040086010{{[[:space:]]+}}0{{[[:space:]]+}}NOTYPE{{[[:space:]]+}}GLOBAL{{[[:space:]]+}}DEFAULT{{[[:space:]]+}}{{[0-9]+}}{{[[:space:]]+}}_end
+# SYM-DAG: {{[0-9]+}}:{{[[:space:]]+}}0000000000006010{{[[:space:]]+}}0{{[[:space:]]+}}NOTYPE{{[[:space:]]+}}GLOBAL{{[[:space:]]+}}DEFAULT{{[[:space:]]+}}ABS{{[[:space:]]+}}kernel_size

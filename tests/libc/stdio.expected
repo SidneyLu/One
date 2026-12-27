@@ -1,0 +1,18 @@
+fopen-w=1
+fwrite=6
+fclose=0
+line=[first line]
+line=[number 77]
+line=[X]
+line=[abcdef]
+feof=1 ferror=0
+fgetc=fi
+fread=6 [abcdef] ftell=29
+fgetc-eof=1
+lines-after-append=4
+rename=0
+fopen-old=1
+remove=0
+fopen-missing=1
+fileno=0 1 2
+[exit 0]

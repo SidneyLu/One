@@ -1,0 +1,10 @@
+line 11
+file 1
+stdc 1 c11 1 hosted 0
+aarch64 1 el 1 lp64 1
+sizeof pointer 8 long 8 int 4
+char is unsigned
+no fp at the int level
+no simd at the int level
+func main
+[exit 0]

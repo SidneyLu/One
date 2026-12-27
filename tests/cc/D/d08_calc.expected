@@ -1,0 +1,16 @@
+1 + 2 * 3                    = 7
+(1 + 2) * 3                  = 9
+100 / 7 % 4                  = 2
+-(4 - 10) * -2               = -12
+x = 6 * 7                    = 42
+x / 2 + y                    = 21
+y = x - 40                   = 2
+x * y - (x > y) + (x < y)    = 83
+z = (a = 5) * a              = 25
+2 * (3 + 4                   error: expected )
+8 / (2 - 2)                  error: division by zero
+1 + $                        error: unexpected character
+9223372036854775807 - 1      = 9223372036854775806
+a + z + x + y                = 74
+1 2                          error: trailing input
+[exit 0]

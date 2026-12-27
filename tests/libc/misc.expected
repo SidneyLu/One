@@ -1,0 +1,12 @@
+longjmp value=42 depth=5
+longjmp(0) returns 1
+open=-1 errno=2
+ENOENT=2 EBADF=9 close-bad=-1 errno=9
+time plausible=1
+slept>=20ms=1
+gmtime=2023-11-14 22:13:20
+uname=0 machine=aarch64
+getrandom=16
+malloc ok=1 calloc zero=1 realloc kept=[grow me]
+huge=1
+[exit 0]

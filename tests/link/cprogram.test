@@ -1,0 +1,10 @@
+# Objects produced by a real compiler (clang -O2): .rodata.str1.1, .bss.*, .data.*, .llvm_addrsig,
+# .note.GNU-stack and .comment sections, plus the C test runtime.
+# RUN: %clang --target=aarch64-linux-gnu -O2 -ffreestanding -fno-pic -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables -mgeneral-regs-only -c %S/Inputs/cprog.c -I %rt -o %t.prog.o
+# RUN: %clang --target=aarch64-linux-gnu -O2 -ffreestanding -fno-pic -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables -mgeneral-regs-only -c %rt/rt.c -I %rt -o %t.rt.o
+# RUN: %mc -triple=aarch64 -filetype=obj %rt/start.s -o %t.start.o
+# RUN: %ld -static -e _start %t.start.o %t.prog.o %t.rt.o -o %t.exe
+# RUN: %run_user %t.exe | FileCheck %s
+# CHECK: sum=4950
+# CHECK-NEXT: words=3 longest=sections
+# CHECK-NEXT: table[3]=27

@@ -1,0 +1,37 @@
+# one-objdump -h -t -r on an object produced by the reference assembler.
+# RUN: %ref_mc -triple=aarch64 -filetype=obj %S/Inputs/obj.s -o %t.o
+# RUN: %objdump -h -t -r %t.o | FileCheck %s
+# AUTOCHECK: %ref_mc -triple=aarch64 -filetype=obj %S/Inputs/obj.s -o %t.o && %ref_objdump -h -t -r %t.o
+# CHECK: Sections:
+# CHECK: Idx{{[[:space:]]+}}Name{{[[:space:]]+}}Size{{[[:space:]]+}}VMA{{[[:space:]]+}}Type
+# CHECK: 0{{[[:space:]]+}}00000000{{[[:space:]]+}}0000000000000000
+# CHECK: 1{{[[:space:]]+}}.strtab{{[[:space:]]+}}00000073{{[[:space:]]+}}0000000000000000
+# CHECK: 2{{[[:space:]]+}}.text{{[[:space:]]+}}00000028{{[[:space:]]+}}0000000000000000{{[[:space:]]+}}TEXT
+# CHECK: 3{{[[:space:]]+}}.rela.text{{[[:space:]]+}}00000060{{[[:space:]]+}}0000000000000000
+# CHECK: 4{{[[:space:]]+}}.data{{[[:space:]]+}}00000010{{[[:space:]]+}}0000000000000000{{[[:space:]]+}}DATA
+# CHECK: 5{{[[:space:]]+}}.rela.data{{[[:space:]]+}}00000018{{[[:space:]]+}}0000000000000000
+# CHECK: 6{{[[:space:]]+}}.rodata{{[[:space:]]+}}00000010{{[[:space:]]+}}0000000000000000{{[[:space:]]+}}DATA
+# CHECK: 7{{[[:space:]]+}}.bss{{[[:space:]]+}}00000100{{[[:space:]]+}}0000000000000000{{[[:space:]]+}}BSS
+# CHECK: 8{{[[:space:]]+}}.symtab{{[[:space:]]+}}00000138{{[[:space:]]+}}0000000000000000
+# CHECK: SYMBOL{{[[:space:]]+}}TABLE:
+# CHECK: 0000000000000000{{[[:space:]]+}}l{{[[:space:]]+}}.text{{[[:space:]]+}}0000000000000000{{[[:space:]]+}}$x
+# CHECK: 0000000000000000{{[[:space:]]+}}l{{[[:space:]]+}}.rodata{{[[:space:]]+}}0000000000000000{{[[:space:]]+}}message
+# CHECK: 0000000000000018{{[[:space:]]+}}l{{[[:space:]]+}}F{{[[:space:]]+}}.text{{[[:space:]]+}}000000000000000c{{[[:space:]]+}}helper
+# CHECK: 0000000000000000{{[[:space:]]+}}l{{[[:space:]]+}}.data{{[[:space:]]+}}0000000000000000{{[[:space:]]+}}$d
+# CHECK: 0000000000000000{{[[:space:]]+}}l{{[[:space:]]+}}d{{[[:space:]]+}}.rodata{{[[:space:]]+}}0000000000000000{{[[:space:]]+}}.rodata
+# CHECK: 0000000000000000{{[[:space:]]+}}l{{[[:space:]]+}}.rodata{{[[:space:]]+}}0000000000000000{{[[:space:]]+}}$d
+# CHECK: 0000000000000000{{[[:space:]]+}}l{{[[:space:]]+}}.bss{{[[:space:]]+}}0000000000000000{{[[:space:]]+}}buffer
+# CHECK: 0000000000000000{{[[:space:]]+}}l{{[[:space:]]+}}.bss{{[[:space:]]+}}0000000000000000{{[[:space:]]+}}$d
+# CHECK: 0000000000000000{{[[:space:]]+}}g{{[[:space:]]+}}F{{[[:space:]]+}}.text{{[[:space:]]+}}0000000000000018{{[[:space:]]+}}_start
+# CHECK: 0000000000000000{{[[:space:]]+}}*UND*{{[[:space:]]+}}0000000000000000{{[[:space:]]+}}external_fn
+# CHECK: 0000000000000000{{[[:space:]]+}}g{{[[:space:]]+}}.data{{[[:space:]]+}}0000000000000000{{[[:space:]]+}}counter
+# CHECK: 0000000000000024{{[[:space:]]+}}w{{[[:space:]]+}}.text{{[[:space:]]+}}0000000000000000{{[[:space:]]+}}weak_fn
+# CHECK: RELOCATION{{[[:space:]]+}}RECORDS{{[[:space:]]+}}FOR{{[[:space:]]+}}[.text]:
+# CHECK: OFFSET{{[[:space:]]+}}TYPE{{[[:space:]]+}}VALUE
+# CHECK: 0000000000000000{{[[:space:]]+}}R_AARCH64_ADR_PREL_PG_HI21{{[[:space:]]+}}.rodata
+# CHECK: 0000000000000004{{[[:space:]]+}}R_AARCH64_ADD_ABS_LO12_NC{{[[:space:]]+}}.rodata
+# CHECK: 000000000000000c{{[[:space:]]+}}R_AARCH64_CALL26{{[[:space:]]+}}external_fn
+# CHECK: 0000000000000018{{[[:space:]]+}}R_AARCH64_LD_PREL_LO19{{[[:space:]]+}}counter
+# CHECK: RELOCATION{{[[:space:]]+}}RECORDS{{[[:space:]]+}}FOR{{[[:space:]]+}}[.data]:
+# CHECK: OFFSET{{[[:space:]]+}}TYPE{{[[:space:]]+}}VALUE
+# CHECK: 0000000000000008{{[[:space:]]+}}R_AARCH64_ABS64{{[[:space:]]+}}.rodata

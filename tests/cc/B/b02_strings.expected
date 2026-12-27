@@ -1,0 +1,17 @@
+Hello, OneC!
+12
+tab:	quote:" apostrophe:' backslash:\ hex:AB octal:AB0 q?
+65 10 0 127 255 39 34 13 9
+!CenO ,olleH
+concatenate
+1011
+4
+stack string 13 20 0 0
+Stack STRING
+bxz
+4 8
+adjacent literals concatenate
+afkpuz
+1 200
+-9876543210 0
+[exit 0]

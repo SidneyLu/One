@@ -1,0 +1,4 @@
+{
+  "crt": "isa/common/crt_min.s",
+  "features": "int"
+}

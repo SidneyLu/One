@@ -1,0 +1,27 @@
+{
+  "segments": {
+    "lan1": {"delay_ms": 1},
+    "wan": {"delay_ms": 1},
+    "lan2": {"delay_ms": 1}
+  },
+  "nodes": {
+    "h1": {"platform": "qemu", "ifs": [{"segment": "lan1", "addr": "192.168.1.10/24", "gateway": "192.168.1.1"}]},
+    "h2": {"platform": "qemu", "ifs": [{"segment": "lan2", "addr": "192.168.2.10/24", "gateway": "192.168.2.1"}]},
+    "r1": {
+      "platform": "qemu",
+      "extra": ["forward on"],
+      "ifs": [
+        {"segment": "lan1", "addr": "192.168.1.1/24"},
+        {"segment": "wan", "addr": "10.0.0.1/30"}
+      ]
+    },
+    "r2": {
+      "platform": "qemu",
+      "extra": ["forward on"],
+      "ifs": [
+        {"segment": "wan", "addr": "10.0.0.2/30"},
+        {"segment": "lan2", "addr": "192.168.2.1/24"}
+      ]
+    }
+  }
+}

@@ -1,0 +1,3 @@
+{
+  "steps": [{"wait": "^init: hello from user space", "timeout": 40}]
+}

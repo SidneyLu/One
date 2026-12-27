@@ -1,0 +1,3 @@
+{
+  "steps": [{"wait": "^\\[fpu\\] lazy switching on, max vl [0-9]+", "timeout": 40}]
+}

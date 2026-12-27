@@ -1,0 +1,7 @@
+{
+  "format": "lit",
+  "suffixes": [".c"],
+  "features": "sve2",
+  "opt": "2",
+  "timeout": 180
+}

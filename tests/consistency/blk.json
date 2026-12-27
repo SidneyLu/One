@@ -1,0 +1,4 @@
+{
+  "timeout": 60,
+  "commands": ["echo blk-ok", "echo disk"]
+}

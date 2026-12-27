@@ -1,0 +1,8 @@
+{
+  "format": "golden",
+  "target": "linux-nolibc",
+  "rt": "cc/rt",
+  "features": "int",
+  "opt": "2",
+  "timeout": 60
+}

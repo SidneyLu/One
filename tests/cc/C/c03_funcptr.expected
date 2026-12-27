@@ -1,0 +1,8 @@
+add=10 sub=4 mul=21 max=7 
+5 20 1 6 1 0
+1 -540 5
+-9 -1 -16 1 25 81 
+81 25 1 -1 -9 -16 
+ten twenty thirty forty 
+twice:40 inc:21 
+[exit 0]

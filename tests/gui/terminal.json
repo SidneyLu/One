@@ -1,0 +1,11 @@
+{
+  "name": "terminal",
+  "timeout": 90,
+  "steps": [
+    {"wait": "@gui ready"},
+    {"key": "ctrl-alt-t"},
+    {"wait": "@gui window-created .*app=term"},
+    {"type": "echo hello\n"},
+    {"wait": "@gui term-line .*\"hello\""}
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "format": "lit",
+  "suffixes": [".test"],
+  "timeout": 120
+}

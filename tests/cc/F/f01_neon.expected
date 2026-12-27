@@ -1,0 +1,14 @@
+lane 9
+add 4
+sub 1
+mul 3
+mla 6
+sum a
+max 3
+min 1
+gt 0
+eq ffffffff
+bit 2
+bsl 3
+st 18
+[exit 0]

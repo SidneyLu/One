@@ -1,0 +1,6 @@
+{
+  "net_conf": "dhcp\n",
+  "steps": [
+    {"cmd": "ping -c 3 10.0.2.2", "rc": 0, "expect": "3 packets transmitted, 3 received", "timeout": 30}
+  ]
+}

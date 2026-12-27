@@ -1,0 +1,5 @@
+{
+  "format": "script",
+  "timeout": 300,
+  "exclude": ["emu/lib/common.py"]
+}

@@ -1,0 +1,7 @@
+{
+  "net_conf": "dhcp\n",
+  "steps": [
+    {"host": "serve_http", "dir": "../www", "port": 18080},
+    {"cmd": "wget -O - http://10.0.2.2:18080/index.html", "rc": 0, "expect": "Hello from One", "timeout": 20}
+  ]
+}

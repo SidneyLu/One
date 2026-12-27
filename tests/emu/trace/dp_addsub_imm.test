@@ -1,0 +1,7 @@
+# Whole-program trace of tests/isa/int/dp_addsub_imm.s must match QEMU instruction by instruction (emu-04).
+# RUN: %mc -triple=aarch64-none-elf -filetype=obj %tests/isa/common/crt_min.s -o %t.crt.o
+# RUN: %mc -triple=aarch64-none-elf -mattr=+v9a -filetype=obj %tests/isa/int/dp_addsub_imm.s -o %t.o
+# RUN: %ld -T %tests/isa/common/link.ld %t.crt.o %t.o -o %t.elf
+# RUN: %emu --system %t.elf --semihosting --trace-commit %t.log | FileCheck %s
+# RUN: %qemu_trace %t.elf --emu-log %t.log
+# CHECK: PASS

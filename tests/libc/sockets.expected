@@ -1,0 +1,13 @@
+htons=3412 htonl=44332211 ntohs=abcd
+inet_aton=1 s_addr=a00020f
+inet_ntoa=10.0.2.15
+inet_pton=1 192.168.1.200
+inet_ntop=192.168.1.200
+inet_addr=7f000001 bad=1
+socketpair=0
+recv=4 [ping]
+recv=4 [pong]
+recv-after-shutdown=0
+udp socket=1 bind=0
+udp loopback=4 [self] port-assigned=1
+[exit 0]

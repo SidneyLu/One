@@ -1,0 +1,7 @@
+{
+  "gui": "headless",
+  "steps": [
+    {"wait": "^\\[gui\\] framebuffer 1024x768", "timeout": 40},
+    {"wait": "^\\[gui\\] input keyboard tablet", "timeout": 20}
+  ]
+}

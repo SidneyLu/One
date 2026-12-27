@@ -1,0 +1,6 @@
+# Segment layout: zero-filled .bss larger than a page, initialised .data, read-only .rodata.
+# RUN: %mc -triple=aarch64 -filetype=obj %S/Inputs/bss.s -o %t.o
+# RUN: %mc -triple=aarch64 -filetype=obj %S/Inputs/sys.s -o %t.sys.o
+# RUN: %ld -static %t.o %t.sys.o -o %t.exe
+# RUN: %run_user %t.exe | FileCheck %s
+# CHECK: bss and data ok

@@ -1,0 +1,20 @@
+# Static archives: only the members that resolve undefined symbols are linked (fn_unused would
+# not even link, since it references a missing symbol).
+# RUN: %mc -triple=aarch64 -filetype=obj %S/Inputs/lib_a.s -o %t.a.o
+# RUN: %mc -triple=aarch64 -filetype=obj %S/Inputs/lib_b.s -o %t.b.o
+# RUN: %mc -triple=aarch64 -filetype=obj %S/Inputs/lib_c.s -o %t.c.o
+# RUN: %mc -triple=aarch64 -filetype=obj %S/Inputs/lib_unused.s -o %t.u.o
+# RUN: %mc -triple=aarch64 -filetype=obj %S/Inputs/sys.s -o %t.sys.o
+# RUN: %mc -triple=aarch64 -filetype=obj %S/Inputs/main_lib.s -o %t.main.o
+# RUN: rm -f %t.lib.a && %ar rcs %t.lib.a %t.a.o %t.b.o %t.u.o %t.c.o %t.sys.o
+# RUN: %ar t %t.lib.a | FileCheck --check-prefix=MEMBERS %s
+# RUN: %ld -static %t.main.o %t.lib.a -o %t.exe
+# RUN: %run_user %t.exe | FileCheck %s
+# RUN: %ref_readelf -s %t.exe | not grep fn_unused
+# MEMBERS: a.o
+# MEMBERS-NEXT: b.o
+# MEMBERS-NEXT: u.o
+# MEMBERS-NEXT: c.o
+# MEMBERS-NEXT: sys.o
+# CHECK: fn_a
+# CHECK-NEXT: fn_c (pulled in by fn_b)

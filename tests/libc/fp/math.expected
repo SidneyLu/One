@@ -1,0 +1,10 @@
+sqrt2 1.414213562
+sqrt4 2.0
+fabs 3.5
+floor 1.0 ceil 2.0
+fmin 1.0 fmax 2.0
+strtod 35.0 end xyz
+add 0.300000000
+sci 1.234500e+04
+g 0.000123456
+[exit 0]

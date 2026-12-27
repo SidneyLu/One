@@ -1,0 +1,9 @@
+AT_PAGESZ=4096
+AT_ENTRY is _start: yes
+AT_PHENT=56 AT_PHNUM>0: yes
+AT_RANDOM present: yes
+AT_CLKTCK=100
+HWCAP fp=1 asimd=1 atomics=1 sve=1
+HWCAP2 sve2=1
+sp aligned: yes
+[exit 0]

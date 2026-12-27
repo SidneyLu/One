@@ -1,0 +1,9 @@
+# ld -r merges objects into one relocatable object that links like the originals.
+# RUN: %mc -triple=aarch64 -filetype=obj %S/Inputs/greet.s -o %t.greet.o
+# RUN: %mc -triple=aarch64 -filetype=obj %S/Inputs/sys.s -o %t.sys.o
+# RUN: %mc -triple=aarch64 -filetype=obj %S/Inputs/main_basic.s -o %t.main.o
+# RUN: %ld -r %t.greet.o %t.sys.o -o %t.merged.o
+# RUN: %ld -static %t.main.o %t.merged.o -o %t.exe
+# RUN: %run_user %t.exe > %t.out; test $? -eq 3
+# RUN: FileCheck %s < %t.out
+# CHECK: hello from greet.o

@@ -1,0 +1,3 @@
+{
+  "steps": [{"wait": "^\\[proc\\] init started", "timeout": 30}]
+}

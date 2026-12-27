@@ -1,0 +1,8 @@
+{
+  "topology": "../topologies/lossy.json",
+  "steps": [
+    {"node": "recv", "cmd": "tcprecv 7000 &", "rc": 0},
+    {"sleep": 300},
+    {"node": "send", "cmd": "tcpsend 10.1.0.2 7000 100000", "rc": 0, "expect": "checksum", "timeout": 120}
+  ]
+}

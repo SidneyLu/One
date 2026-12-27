@@ -1,0 +1,4 @@
+{
+  "disk": true,
+  "steps": [{"wait": "^\\[fs\\] root mounted", "timeout": 40}]
+}

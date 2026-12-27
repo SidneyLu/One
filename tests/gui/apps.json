@@ -1,0 +1,13 @@
+{
+  "name": "apps",
+  "timeout": 120,
+  "steps": [
+    {"wait": "@gui ready"},
+    {"key": "ctrl-alt-m"},
+    {"wait": "@gui monitor-sample cpu=.* mem="},
+    {"key": "ctrl-alt-e"},
+    {"wait": "@gui app-started "},
+    {"key": "ctrl-alt-f"},
+    {"wait": "@gui app-started "}
+  ]
+}

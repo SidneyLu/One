@@ -1,0 +1,6 @@
+# -e and --image-base.
+# RUN: %mc -triple=aarch64 -filetype=obj %S/Inputs/entry.s -o %t.o
+# RUN: %mc -triple=aarch64 -filetype=obj %S/Inputs/sys.s -o %t.sys.o
+# RUN: %ld -static -e my_entry --image-base=0x500000 %t.o %t.sys.o -o %t.exe
+# RUN: %run_user %t.exe | FileCheck %s
+# CHECK: entered via my_entry above 0x500000

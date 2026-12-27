@@ -1,0 +1,8 @@
+/* X-macro list for d06_xmacro.c: OP(identifier, code, mnemonic); code 4 is intentionally unused. */
+OP(NOP, 0, "nop")
+OP(ADD, 1, "add")
+OP(SUB, 2, "sub")
+OP(MUL, 3, "mul")
+OP(LOAD, 5, "ldr")
+OP(STORE, 6, "str")
+OP(BRANCH, 7, "b")

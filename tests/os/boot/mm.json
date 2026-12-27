@@ -1,0 +1,3 @@
+{
+  "steps": [{"wait": "^\\[mm\\] [0-9]+ MiB free", "timeout": 30}]
+}

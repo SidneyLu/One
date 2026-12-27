@@ -1,0 +1,19 @@
+mkdir=0
+mkdir-again=-1
+open=1 write=10
+lseek=4 read=3 [456]
+fstat=0 size=10 reg=1
+dup-new=1
+dup2=10
+stat-dir=0 isdir=1
+access=0 missing=-1
+readdir: . .. a.txt f0 f1 f2
+getcwd=1
+chdir=0
+relative-open=0
+chdir-back=0
+pipe=0
+pipe-read=15 [through the pip]
+isatty-file=0
+unlink=0 rmdir-nonempty=1
+[exit 0]

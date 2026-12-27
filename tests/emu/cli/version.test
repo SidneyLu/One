@@ -1,0 +1,2 @@
+# RUN: %emu --version | FileCheck %s
+# CHECK: one-emu version

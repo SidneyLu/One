@@ -1,0 +1,1501 @@
+{
+ "labs": [
+  {
+   "id": "emu-01",
+   "track": "emu",
+   "phase": 1,
+   "title": "框架、物理内存、ELF 加载、提交日志",
+   "prereqs": [],
+   "tests": [
+    {
+     "suite": "emu/cli"
+    }
+   ]
+  },
+  {
+   "id": "emu-02",
+   "track": "emu",
+   "phase": 1,
+   "title": "整数 I：译码、数据处理、位掩码立即数、分支",
+   "prereqs": [
+    "emu-01"
+   ],
+   "tests": [
+    {
+     "suite": "isa/mini",
+     "knobs": {
+      "PLATFORM": "emu"
+     }
+    },
+    {
+     "suite": "isa/int",
+     "filter": "/(dp_|br_)",
+     "knobs": {
+      "PLATFORM": "emu"
+     }
+    }
+   ]
+  },
+  {
+   "id": "emu-03",
+   "track": "emu",
+   "phase": 1,
+   "title": "整数 II：访存、LDP/STP、独占与 LSE 原子、乘除",
+   "prereqs": [
+    "emu-02"
+   ],
+   "tests": [
+    {
+     "suite": "isa/int",
+     "filter": "/ls_",
+     "knobs": {
+      "PLATFORM": "emu"
+     }
+    }
+   ]
+  },
+  {
+   "id": "emu-04",
+   "track": "emu",
+   "phase": 1,
+   "title": "半主机、签名测试、调试器、itrace/ftrace、QEMU 轨迹对拍",
+   "prereqs": [
+    "emu-03"
+   ],
+   "tests": [
+    {
+     "suite": "emu/trace"
+    }
+   ]
+  },
+  {
+   "id": "emu-05",
+   "track": "emu",
+   "phase": 1,
+   "title": "libemu 对拍库与 GDB 远程调试桩",
+   "prereqs": [
+    "emu-04"
+   ],
+   "tests": [
+    {
+     "suite": "emu/lib"
+    }
+   ]
+  },
+  {
+   "id": "emu-06",
+   "track": "emu",
+   "phase": 1,
+   "title": "用户态模式：Linux 系统调用仿真",
+   "prereqs": [
+    "emu-03"
+   ],
+   "tests": [
+    {
+     "suite": "emu/user",
+     "knobs": {
+      "USER_RUN": "emu"
+     }
+    }
+   ]
+  },
+  {
+   "id": "emu-07",
+   "track": "emu",
+   "phase": 2,
+   "title": "异常级与系统寄存器",
+   "prereqs": [
+    "emu-04"
+   ],
+   "tests": [
+    {
+     "suite": "isa/sys",
+     "filter": "/(exc_|el0_|sysreg|daif|cpacr)",
+     "knobs": {
+      "PLATFORM": "emu"
+     }
+    }
+   ]
+  },
+  {
+   "id": "emu-08",
+   "track": "emu",
+   "phase": 2,
+   "title": "平台外设：PL011、GICv2、通用定时器、PSCI",
+   "prereqs": [
+    "emu-07"
+   ],
+   "tests": [
+    {
+     "suite": "isa/sys",
+     "filter": "/(timer|gic|uart|psci|wfi|virtio_probe)",
+     "knobs": {
+      "PLATFORM": "emu"
+     }
+    }
+   ]
+  },
+  {
+   "id": "emu-09",
+   "track": "emu",
+   "phase": 2,
+   "title": "MMU：VMSAv8-64 第一阶段地址转换",
+   "prereqs": [
+    "emu-07"
+   ],
+   "tests": [
+    {
+     "suite": "isa/sys",
+     "filter": "/(mmu_|at_)",
+     "knobs": {
+      "PLATFORM": "emu"
+     }
+    }
+   ]
+  },
+  {
+   "id": "emu-10",
+   "track": "emu",
+   "phase": 2,
+   "title": "virtio-mmio 传输层与 virtio-blk",
+   "prereqs": [
+    "emu-08"
+   ],
+   "tests": [
+    {
+     "suite": "isa/sys",
+     "filter": "/virtio_probe",
+     "knobs": {
+      "PLATFORM": "emu"
+     }
+    },
+    {
+     "suite": "consistency",
+     "filter": "blk",
+     "knobs": {
+      "PLATFORM": "emu"
+     }
+    }
+   ]
+  },
+  {
+   "id": "emu-11",
+   "track": "emu",
+   "phase": 2,
+   "title": "性能模型：cache、分支预测、顺序流水线时序",
+   "prereqs": [
+    "emu-03"
+   ],
+   "tests": [
+    {
+     "suite": "emu/perf",
+     "filter": "cache|bp"
+    }
+   ]
+  },
+  {
+   "id": "emu-12",
+   "track": "emu",
+   "phase": 3,
+   "title": "标量浮点：FPCR/FPSR、舍入、NaN 规则",
+   "prereqs": [
+    "emu-07"
+   ],
+   "tests": [
+    {
+     "suite": "isa/fp",
+     "knobs": {
+      "PLATFORM": "emu"
+     }
+    }
+   ]
+  },
+  {
+   "id": "emu-13",
+   "track": "emu",
+   "phase": 3,
+   "title": "NEON（Advanced SIMD）",
+   "prereqs": [
+    "emu-12"
+   ],
+   "tests": [
+    {
+     "suite": "isa/neon",
+     "knobs": {
+      "PLATFORM": "emu"
+     }
+    }
+   ]
+  },
+  {
+   "id": "emu-14",
+   "track": "emu",
+   "phase": 3,
+   "title": "SVE/SVE2：可伸缩向量",
+   "prereqs": [
+    "emu-13"
+   ],
+   "tests": [
+    {
+     "suite": "isa/sve2",
+     "knobs": {
+      "PLATFORM": "emu"
+     }
+    },
+    {
+     "suite": "isa/sve2-vla",
+     "knobs": {
+      "PLATFORM": "emu",
+      "SVE_VL": "2048"
+     }
+    }
+   ]
+  },
+  {
+   "id": "emu-15",
+   "track": "emu",
+   "phase": 3,
+   "title": "virtio-net 与网络后端：libslirp、netsim、pcap",
+   "prereqs": [
+    "emu-10"
+   ],
+   "tests": [
+    {
+     "suite": "net/scenarios",
+     "filter": "ping|http",
+     "knobs": {
+      "PLATFORM": "emu"
+     }
+    }
+   ]
+  },
+  {
+   "id": "emu-16",
+   "track": "emu",
+   "phase": 4,
+   "title": "virtio-gpu、virtio-input、SDL2 窗口与 QMP",
+   "prereqs": [
+    "emu-10"
+   ],
+   "tests": [
+    {
+     "suite": "gui",
+     "knobs": {
+      "PLATFORM": "emu"
+     }
+    },
+    {
+     "suite": "consistency",
+     "filter": "gpu",
+     "knobs": {
+      "PLATFORM": "emu"
+     }
+    }
+   ]
+  },
+  {
+   "id": "emu-17",
+   "track": "emu",
+   "phase": 4,
+   "title": "执行加速：译码缓存与基本块链接",
+   "prereqs": [
+    "emu-14"
+   ],
+   "tests": [
+    {
+     "suite": "emu/perf",
+     "filter": "speed"
+    },
+    {
+     "suite": "isa/int",
+     "knobs": {
+      "PLATFORM": "emu"
+     }
+    }
+   ]
+  },
+  {
+   "id": "rtl-01",
+   "track": "rtl",
+   "phase": 1,
+   "title": "Verilator 流程、波形与 ALU 随机测试",
+   "prereqs": [],
+   "tests": [
+    {
+     "suite": "rtl",
+     "filter": "probe"
+    }
+   ]
+  },
+  {
+   "id": "rtl-02",
+   "track": "rtl",
+   "phase": 1,
+   "title": "单周期 mini-A64 CPU",
+   "prereqs": [
+    "rtl-01",
+    "emu-02"
+   ],
+   "tests": [
+    {
+     "suite": "isa/mini",
+     "knobs": {
+      "PLATFORM": "rtl"
+     }
+    }
+   ]
+  },
+  {
+   "id": "rtl-03",
+   "track": "rtl",
+   "phase": 1,
+   "title": "整数 ISA 补全：位掩码译码、移位扩展、位域、条件选择、多周期除法",
+   "prereqs": [
+    "rtl-02",
+    "emu-03"
+   ],
+   "tests": [
+    {
+     "suite": "isa/int",
+     "filter": "/(dp_|br_|ls_(basic|index|regoff|pair|literal))",
+     "knobs": {
+      "PLATFORM": "rtl"
+     }
+    }
+   ]
+  },
+  {
+   "id": "rtl-04",
+   "track": "rtl",
+   "phase": 1,
+   "title": "与 one-emu 锁步对拍",
+   "prereqs": [
+    "rtl-03",
+    "emu-05"
+   ],
+   "tests": [
+    {
+     "suite": "rtl",
+     "filter": "difftest"
+    }
+   ]
+  },
+  {
+   "id": "rtl-05",
+   "track": "rtl",
+   "phase": 2,
+   "title": "五级流水线：前递、冒险与冲刷",
+   "prereqs": [
+    "rtl-04"
+   ],
+   "tests": [
+    {
+     "suite": "isa/int",
+     "knobs": {
+      "PLATFORM": "rtl"
+     }
+    },
+    {
+     "suite": "rtl",
+     "filter": "difftest"
+    }
+   ]
+  },
+  {
+   "id": "rtl-06",
+   "track": "rtl",
+   "phase": 2,
+   "title": "分支预测：BTB、gshare、返回地址栈",
+   "prereqs": [
+    "rtl-05"
+   ],
+   "tests": [
+    {
+     "suite": "isa/int",
+     "filter": "/br_",
+     "knobs": {
+      "PLATFORM": "rtl"
+     }
+    }
+   ]
+  },
+  {
+   "id": "rtl-07",
+   "track": "rtl",
+   "phase": 2,
+   "title": "存储层次：总线、指令/数据 cache、MMIO",
+   "prereqs": [
+    "rtl-05"
+   ],
+   "tests": [
+    {
+     "suite": "isa/int",
+     "knobs": {
+      "PLATFORM": "rtl"
+     }
+    },
+    {
+     "suite": "isa/sys",
+     "filter": "/uart",
+     "knobs": {
+      "PLATFORM": "rtl"
+     }
+    }
+   ]
+  },
+  {
+   "id": "rtl-08",
+   "track": "rtl",
+   "phase": 2,
+   "title": "异常、系统寄存器、定时器中断、精确异常",
+   "prereqs": [
+    "rtl-07",
+    "emu-07"
+   ],
+   "tests": [
+    {
+     "suite": "isa/sys",
+     "filter": "/(exc_|el0_|sysreg|daif)",
+     "knobs": {
+      "PLATFORM": "rtl"
+     }
+    }
+   ]
+  },
+  {
+   "id": "rtl-09",
+   "track": "rtl",
+   "phase": 3,
+   "title": "NEON 整数子集",
+   "prereqs": [
+    "rtl-08",
+    "emu-13"
+   ],
+   "tests": [
+    {
+     "suite": "isa/neon",
+     "filter": "/neon_(int|widen|sat|perm|reduce|ldst|dup)",
+     "knobs": {
+      "PLATFORM": "rtl"
+     }
+    }
+   ]
+  },
+  {
+   "id": "rtl-10",
+   "track": "rtl",
+   "phase": 3,
+   "title": "SVE2 整数子集：谓词寄存器与谓词化访存",
+   "prereqs": [
+    "rtl-09",
+    "emu-14"
+   ],
+   "tests": [
+    {
+     "suite": "isa/sve2",
+     "filter": "/(sve_(pred|while|count|int|reduce|perm|ldst|ffr)|sve2_int)",
+     "knobs": {
+      "PLATFORM": "rtl"
+     }
+    }
+   ]
+  },
+  {
+   "id": "rtl-11",
+   "track": "rtl",
+   "phase": 4,
+   "title": "MMU：TLB 与硬件页表遍历，在 RTL 上启动 OneOS",
+   "prereqs": [
+    "rtl-10",
+    "emu-09",
+    "os-08"
+   ],
+   "tests": [
+    {
+     "suite": "isa/sys",
+     "filter": "/(mmu_|at_)",
+     "knobs": {
+      "PLATFORM": "rtl"
+     }
+    },
+    {
+     "suite": "os/boot",
+     "knobs": {
+      "PLATFORM": "rtl"
+     }
+    }
+   ]
+  },
+  {
+   "id": "os-01",
+   "track": "os",
+   "phase": 2,
+   "title": "启动、PL011 串口、printf/panic",
+   "prereqs": [],
+   "tests": [
+    {
+     "suite": "os/boot",
+     "filter": "banner"
+    }
+   ]
+  },
+  {
+   "id": "os-02",
+   "track": "os",
+   "phase": 2,
+   "title": "异常向量、GICv2、定时器时钟中断",
+   "prereqs": [
+    "os-01"
+   ],
+   "tests": [
+    {
+     "suite": "os/boot",
+     "filter": "timer"
+    }
+   ]
+  },
+  {
+   "id": "os-03",
+   "track": "os",
+   "phase": 2,
+   "title": "物理页分配与内核堆",
+   "prereqs": [
+    "os-02"
+   ],
+   "tests": [
+    {
+     "suite": "os/boot",
+     "filter": "mm"
+    }
+   ]
+  },
+  {
+   "id": "os-04",
+   "track": "os",
+   "phase": 2,
+   "title": "虚拟内存：高半区内核、用户地址空间、ASID",
+   "prereqs": [
+    "os-03",
+    "emu-09"
+   ],
+   "tests": [
+    {
+     "suite": "os/boot",
+     "filter": "vm"
+    }
+   ]
+  },
+  {
+   "id": "os-05",
+   "track": "os",
+   "phase": 2,
+   "title": "进程、上下文切换、调度、锁",
+   "prereqs": [
+    "os-04"
+   ],
+   "tests": [
+    {
+     "suite": "os/boot",
+     "filter": "proc"
+    }
+   ]
+  },
+  {
+   "id": "os-06",
+   "track": "os",
+   "phase": 2,
+   "title": "Linux ABI 系统调用与 ELF 加载",
+   "prereqs": [
+    "os-05"
+   ],
+   "tests": [
+    {
+     "suite": "os/boot",
+     "filter": "exec"
+    }
+   ]
+  },
+  {
+   "id": "os-07",
+   "track": "os",
+   "phase": 2,
+   "title": "virtio-blk 驱动与带日志的文件系统",
+   "prereqs": [
+    "os-06"
+   ],
+   "tests": [
+    {
+     "suite": "os/boot",
+     "filter": "fs"
+    }
+   ]
+  },
+  {
+   "id": "os-08",
+   "track": "os",
+   "phase": 2,
+   "title": "用户态：init、shell、常用命令、usertests",
+   "prereqs": [
+    "os-07",
+    "tc-05"
+   ],
+   "tests": [
+    {
+     "suite": "os/proc"
+    },
+    {
+     "suite": "os/fs"
+    }
+   ]
+  },
+  {
+   "id": "os-09",
+   "track": "os",
+   "phase": 3,
+   "title": "FP/NEON/SVE 上下文：惰性陷入与按进程向量长度",
+   "prereqs": [
+    "os-08",
+    "emu-14"
+   ],
+   "tests": [
+    {
+     "suite": "os/boot",
+     "filter": "fpu"
+    },
+    {
+     "suite": "os/simd"
+    }
+   ]
+  },
+  {
+   "id": "os-10",
+   "track": "os",
+   "phase": 3,
+   "title": "VFS 与伪文件系统：devfs、procfs、tmpfs、挂载",
+   "prereqs": [
+    "os-08"
+   ],
+   "tests": [
+    {
+     "suite": "os/vfs"
+    }
+   ]
+  },
+  {
+   "id": "os-11",
+   "track": "os",
+   "phase": 3,
+   "title": "mmap 与共享内存",
+   "prereqs": [
+    "os-10"
+   ],
+   "tests": [
+    {
+     "suite": "os/mmap"
+    }
+   ]
+  },
+  {
+   "id": "os-12",
+   "track": "os",
+   "phase": 3,
+   "title": "信号、TTY 行规程与伪终端",
+   "prereqs": [
+    "os-11"
+   ],
+   "tests": [
+    {
+     "suite": "os/signal"
+    },
+    {
+     "suite": "os/tty"
+    }
+   ]
+  },
+  {
+   "id": "os-13",
+   "track": "os",
+   "phase": 3,
+   "title": "I/O 多路复用与本地 IPC",
+   "prereqs": [
+    "os-12"
+   ],
+   "tests": [
+    {
+     "suite": "os/ipc"
+    }
+   ]
+  },
+  {
+   "id": "os-14",
+   "track": "os",
+   "phase": 4,
+   "title": "图形与输入驱动：virtio-gpu、virtio-input",
+   "prereqs": [
+    "os-11"
+   ],
+   "tests": [
+    {
+     "suite": "os/boot",
+     "filter": "gpu"
+    }
+   ]
+  },
+  {
+   "id": "net-01",
+   "track": "net",
+   "phase": 3,
+   "title": "virtio-net 驱动、原始以太网帧、pcap 抓包",
+   "prereqs": [
+    "os-07"
+   ],
+   "tests": [
+    {
+     "suite": "os/boot",
+     "filter": "net_if0"
+    }
+   ]
+  },
+  {
+   "id": "net-02",
+   "track": "net",
+   "phase": 3,
+   "title": "以太网与 ARP",
+   "prereqs": [
+    "net-01"
+   ],
+   "tests": [
+    {
+     "suite": "os/boot",
+     "filter": "net_arp"
+    }
+   ]
+  },
+  {
+   "id": "net-03",
+   "track": "net",
+   "phase": 3,
+   "title": "IPv4 与 ICMP：路由表与 ping",
+   "prereqs": [
+    "net-02"
+   ],
+   "tests": [
+    {
+     "suite": "net/scenarios",
+     "filter": "ping"
+    }
+   ]
+  },
+  {
+   "id": "net-04",
+   "track": "net",
+   "phase": 3,
+   "title": "UDP 与套接字层、DHCP、DNS",
+   "prereqs": [
+    "net-03",
+    "os-13"
+   ],
+   "tests": [
+    {
+     "suite": "os/boot",
+     "filter": "net_dhcp"
+    },
+    {
+     "suite": "net/prog",
+     "filter": "udp"
+    },
+    {
+     "suite": "net/scenarios",
+     "filter": "dns"
+    }
+   ]
+  },
+  {
+   "id": "net-05",
+   "track": "net",
+   "phase": 3,
+   "title": "TCP（一）：状态机、连接管理与可靠传输",
+   "prereqs": [
+    "net-04"
+   ],
+   "tests": [
+    {
+     "suite": "net/prog",
+     "filter": "tcp"
+    },
+    {
+     "suite": "net/scenarios",
+     "filter": "tcp_host"
+    }
+   ]
+  },
+  {
+   "id": "net-06",
+   "track": "net",
+   "phase": 3,
+   "title": "TCP（二）：流量控制与拥塞控制",
+   "prereqs": [
+    "net-05"
+   ],
+   "tests": [
+    {
+     "suite": "net/scenarios",
+     "filter": "tcp_lossy"
+    }
+   ]
+  },
+  {
+   "id": "net-07",
+   "track": "net",
+   "phase": 3,
+   "title": "应用层：HTTP 服务器与客户端、事件驱动",
+   "prereqs": [
+    "net-05"
+   ],
+   "tests": [
+    {
+     "suite": "net/scenarios",
+     "filter": "http|wget"
+    }
+   ]
+  },
+  {
+   "id": "net-08",
+   "track": "net",
+   "phase": 3,
+   "title": "网络层路由：转发与距离向量路由",
+   "prereqs": [
+    "net-03"
+   ],
+   "tests": [
+    {
+     "suite": "net/scenarios",
+     "filter": "route|rip|traceroute"
+    }
+   ]
+  },
+  {
+   "id": "gui-01",
+   "track": "gui",
+   "phase": 4,
+   "title": "图形库：图元、alpha 混合、SIMD 位块传输、字体与中文",
+   "prereqs": [
+    "os-14",
+    "tc-13"
+   ],
+   "tests": [
+    {
+     "suite": "gui",
+     "filter": "gfx"
+    }
+   ]
+  },
+  {
+   "id": "gui-02",
+   "track": "gui",
+   "phase": 4,
+   "title": "窗口服务器：合成、窗口协议、焦点与拖动",
+   "prereqs": [
+    "gui-01",
+    "os-13"
+   ],
+   "tests": [
+    {
+     "suite": "gui",
+     "filter": "windows"
+    }
+   ]
+  },
+  {
+   "id": "gui-03",
+   "track": "gui",
+   "phase": 4,
+   "title": "控件库与事件循环",
+   "prereqs": [
+    "gui-02"
+   ],
+   "tests": [
+    {
+     "suite": "gui",
+     "filter": "widgets"
+    }
+   ]
+  },
+  {
+   "id": "gui-04",
+   "track": "gui",
+   "phase": 4,
+   "title": "桌面外壳：壁纸、任务栏、启动器、窗口切换",
+   "prereqs": [
+    "gui-03"
+   ],
+   "tests": [
+    {
+     "suite": "gui",
+     "filter": "desktop"
+    }
+   ]
+  },
+  {
+   "id": "gui-05",
+   "track": "gui",
+   "phase": 4,
+   "title": "终端模拟器",
+   "prereqs": [
+    "gui-03",
+    "os-12"
+   ],
+   "tests": [
+    {
+     "suite": "gui",
+     "filter": "terminal"
+    }
+   ]
+  },
+  {
+   "id": "gui-06",
+   "track": "gui",
+   "phase": 4,
+   "title": "常用应用：文件管理器、编辑器、图片查看器、系统监视器",
+   "prereqs": [
+    "gui-05",
+    "os-10"
+   ],
+   "tests": [
+    {
+     "suite": "gui",
+     "filter": "apps"
+    }
+   ]
+  },
+  {
+   "id": "gui-07",
+   "track": "gui",
+   "phase": 4,
+   "title": "联动演示：分形图、简易浏览器、小游戏",
+   "prereqs": [
+    "gui-06",
+    "net-07",
+    "tc-13"
+   ],
+   "tests": [
+    {
+     "suite": "gui",
+     "filter": "demos"
+    }
+   ]
+  },
+  {
+   "id": "tc-01",
+   "track": "tc",
+   "phase": 1,
+   "title": "Object 层：ELF 读写库、one-objdump、one-readelf",
+   "prereqs": [],
+   "tests": [
+    {
+     "suite": "objdump",
+     "knobs": {
+      "OBJDUMP_IMPL": "one"
+     }
+    },
+    {
+     "suite": "readelf",
+     "knobs": {
+      "READELF_IMPL": "one"
+     }
+    }
+   ]
+  },
+  {
+   "id": "tc-02",
+   "track": "tc",
+   "phase": 1,
+   "title": "指令描述与 one-tblgen",
+   "prereqs": [
+    "tc-01"
+   ],
+   "tests": [
+    {
+     "suite": "tblgen"
+    }
+   ]
+  },
+  {
+   "id": "tc-03",
+   "track": "tc",
+   "phase": 1,
+   "title": "MC 层：one-mc（汇编器）",
+   "prereqs": [
+    "tc-02"
+   ],
+   "tests": [
+    {
+     "suite": "mc",
+     "filter": "^mc/(int|directives|reloc|errors)/",
+     "knobs": {
+      "MC_IMPL": "one"
+     }
+    }
+   ]
+  },
+  {
+   "id": "tc-04",
+   "track": "tc",
+   "phase": 1,
+   "title": "one-ld（对应 lld/ELF）与 one-ar",
+   "prereqs": [
+    "tc-03"
+   ],
+   "tests": [
+    {
+     "suite": "link",
+     "knobs": {
+      "LD_IMPL": "one",
+      "AR_IMPL": "one"
+     }
+    }
+   ]
+  },
+  {
+   "id": "tc-05",
+   "track": "tc",
+   "phase": 1,
+   "title": "one-libc 与运行时",
+   "prereqs": [
+    "tc-04"
+   ],
+   "tests": [
+    {
+     "suite": "libc",
+     "knobs": {
+      "LIBC_IMPL": "one"
+     }
+    }
+   ]
+  },
+  {
+   "id": "tc-06",
+   "track": "tc",
+   "phase": 2,
+   "title": "IR 核心：LLVM IR 解析、打印、Verifier 与 one-lli",
+   "prereqs": [
+    "tc-01"
+   ],
+   "tests": [
+    {
+     "suite": "ir/lli",
+     "knobs": {
+      "LLI_IMPL": "one"
+     }
+    },
+    {
+     "suite": "ir/verify",
+     "knobs": {
+      "OPT_IMPL": "one"
+     }
+    }
+   ]
+  },
+  {
+   "id": "tc-07",
+   "track": "tc",
+   "phase": 2,
+   "title": "前端 I：预处理、词法、语法分析与诊断（对应 clang Lex/Parse）",
+   "prereqs": [
+    "tc-06"
+   ],
+   "tests": [
+    {
+     "suite": "cc/diag",
+     "knobs": {
+      "FE_IMPL": "one"
+     }
+    },
+    {
+     "suite": "cc/syntax",
+     "knobs": {
+      "FE_IMPL": "one"
+     }
+    }
+   ]
+  },
+  {
+   "id": "tc-08",
+   "track": "tc",
+   "phase": 2,
+   "title": "前端 II：类型系统、语义分析与 IR 生成（对应 clang Sema/CodeGen）",
+   "prereqs": [
+    "tc-07"
+   ],
+   "tests": [
+    {
+     "suite": "cc/A",
+     "knobs": {
+      "FE_IMPL": "one"
+     }
+    },
+    {
+     "suite": "cc/B",
+     "knobs": {
+      "FE_IMPL": "one"
+     }
+    },
+    {
+     "suite": "cc/C",
+     "knobs": {
+      "FE_IMPL": "one"
+     }
+    },
+    {
+     "suite": "cc/D",
+     "knobs": {
+      "FE_IMPL": "one"
+     }
+    }
+   ]
+  },
+  {
+   "id": "tc-09",
+   "track": "tc",
+   "phase": 2,
+   "title": "后端 I：朴素代码生成（对应 llc -O0 / FastISel）",
+   "prereqs": [
+    "tc-06"
+   ],
+   "tests": [
+    {
+     "suite": "ir/llc",
+     "knobs": {
+      "LLC_IMPL": "one"
+     }
+    },
+    {
+     "suite": "cc/A",
+     "knobs": {
+      "LLC_IMPL": "one"
+     }
+    },
+    {
+     "suite": "cc/B",
+     "knobs": {
+      "LLC_IMPL": "one"
+     }
+    },
+    {
+     "suite": "cc/C",
+     "knobs": {
+      "LLC_IMPL": "one"
+     }
+    },
+    {
+     "suite": "cc/D",
+     "knobs": {
+      "LLC_IMPL": "one"
+     }
+    }
+   ]
+  },
+  {
+   "id": "tc-10",
+   "track": "tc",
+   "phase": 2,
+   "title": "中端优化（对应 opt 与新 Pass Manager）",
+   "prereqs": [
+    "tc-06"
+   ],
+   "tests": [
+    {
+     "suite": "ir/opt",
+     "knobs": {
+      "OPT_IMPL": "one"
+     }
+    },
+    {
+     "suite": "cc/A",
+     "knobs": {
+      "OPT_IMPL": "one"
+     }
+    },
+    {
+     "suite": "cc/B",
+     "knobs": {
+      "OPT_IMPL": "one"
+     }
+    },
+    {
+     "suite": "cc/C",
+     "knobs": {
+      "OPT_IMPL": "one"
+     }
+    },
+    {
+     "suite": "cc/D",
+     "knobs": {
+      "OPT_IMPL": "one"
+     }
+    }
+   ]
+  },
+  {
+   "id": "tc-11",
+   "track": "tc",
+   "phase": 2,
+   "title": "后端 II：指令选择与寄存器分配",
+   "prereqs": [
+    "tc-09",
+    "tc-10"
+   ],
+   "tests": [
+    {
+     "suite": "ir/isel",
+     "knobs": {
+      "LLC_IMPL": "one"
+     }
+    },
+    {
+     "suite": "ir/llc",
+     "knobs": {
+      "LLC_IMPL": "one"
+     }
+    },
+    {
+     "suite": "cc/A",
+     "knobs": {
+      "LLC_IMPL": "one"
+     }
+    },
+    {
+     "suite": "cc/B",
+     "knobs": {
+      "LLC_IMPL": "one"
+     }
+    },
+    {
+     "suite": "cc/C",
+     "knobs": {
+      "LLC_IMPL": "one"
+     }
+    },
+    {
+     "suite": "cc/D",
+     "knobs": {
+      "LLC_IMPL": "one"
+     }
+    }
+   ]
+  },
+  {
+   "id": "tc-12",
+   "track": "tc",
+   "phase": 3,
+   "title": "浮点与 SIMD 编码",
+   "prereqs": [
+    "tc-11",
+    "tc-03"
+   ],
+   "tests": [
+    {
+     "suite": "mc",
+     "filter": "^mc/(fp|neon|sve2)/",
+     "knobs": {
+      "MC_IMPL": "one"
+     }
+    },
+    {
+     "suite": "cc/E",
+     "knobs": {
+      "FE_IMPL": "one",
+      "LLC_IMPL": "one"
+     }
+    }
+   ]
+  },
+  {
+   "id": "tc-13",
+   "track": "tc",
+   "phase": 3,
+   "title": "向量化：ACLE intrinsics 与 SVE2 自动向量化",
+   "prereqs": [
+    "tc-12"
+   ],
+   "tests": [
+    {
+     "suite": "cc/F",
+     "knobs": {
+      "FE_IMPL": "one",
+      "OPT_IMPL": "one",
+      "LLC_IMPL": "one"
+     }
+    },
+    {
+     "suite": "cc/vector",
+     "knobs": {
+      "FE_IMPL": "one",
+      "OPT_IMPL": "one",
+      "LLC_IMPL": "one"
+     }
+    }
+   ]
+  },
+  {
+   "id": "tc-14",
+   "track": "tc",
+   "phase": 4,
+   "title": "驱动与自举（对应 clang driver）",
+   "prereqs": [
+    "tc-13",
+    "tc-05"
+   ],
+   "tests": [
+    {
+     "suite": "cc/driver",
+     "knobs": {
+      "FE_IMPL": "one",
+      "MC_IMPL": "one",
+      "LD_IMPL": "one",
+      "LIBC_IMPL": "one"
+     }
+    },
+    {
+     "suite": "cc/selfhost"
+    }
+   ]
+  }
+ ],
+ "milestones": [
+  {
+   "id": "M1",
+   "title": "裸机 Hello",
+   "labs": [
+    "emu-01",
+    "emu-02",
+    "emu-03",
+    "emu-04"
+   ],
+   "description": "参考工具链构建的裸机程序，在 QEMU 和 one-emu 上输出一致"
+  },
+  {
+   "id": "M2",
+   "title": "自研汇编与链接",
+   "labs": [
+    "tc-01",
+    "tc-02",
+    "tc-03",
+    "tc-04"
+   ],
+   "description": "one-mc 加 one-ld 产出的程序能正常运行"
+  },
+  {
+   "id": "M3",
+   "title": "第一个内核",
+   "labs": [
+    "emu-07",
+    "emu-08",
+    "os-01",
+    "os-02"
+   ],
+   "description": "OneOS 在 QEMU 和 one-emu 上启动，并能响应时钟中断"
+  },
+  {
+   "id": "M4",
+   "title": "自研编译器",
+   "labs": [
+    "tc-06",
+    "tc-07",
+    "tc-08",
+    "tc-09",
+    "tc-10",
+    "tc-11"
+   ],
+   "description": "经 one-cc、one-opt、one-llc 编译的 C 测试，运行结果与 clang 一致"
+  },
+  {
+   "id": "M5",
+   "title": "RTL 锁步对拍",
+   "labs": [
+    "emu-05",
+    "rtl-01",
+    "rtl-02",
+    "rtl-03",
+    "rtl-04",
+    "rtl-05"
+   ],
+   "description": "流水线版 one-cpu 与 one-emu 逐指令一致"
+  },
+  {
+   "id": "M6",
+   "title": "OneOS 用户态",
+   "labs": [
+    "tc-05",
+    "os-03",
+    "os-04",
+    "os-05",
+    "os-06",
+    "os-07",
+    "os-08"
+   ],
+   "description": "OneOS 能运行 shell，用户程序全部由自研工具链构建"
+  },
+  {
+   "id": "M7",
+   "title": "联网",
+   "labs": [
+    "emu-15",
+    "net-01",
+    "net-02",
+    "net-03",
+    "net-04",
+    "net-05",
+    "net-06",
+    "net-07",
+    "net-08"
+   ],
+   "description": "OneOS 的 httpd 能被 Windows 浏览器访问，两个 OneOS 实例能通过 netsim 互通"
+  },
+  {
+   "id": "M8",
+   "title": "SVE2 向量贯通",
+   "labs": [
+    "emu-12",
+    "emu-13",
+    "emu-14",
+    "tc-12",
+    "tc-13",
+    "os-09",
+    "rtl-09",
+    "rtl-10"
+   ],
+   "description": "one-cc 自动向量化的 SVE2 程序在 OneOS 上运行，向量长度从 128 扩展到 2048"
+  },
+  {
+   "id": "M9",
+   "title": "图形桌面",
+   "labs": [
+    "emu-16",
+    "emu-17",
+    "os-10",
+    "os-11",
+    "os-12",
+    "os-13",
+    "os-14",
+    "gui-01",
+    "gui-02",
+    "gui-03",
+    "gui-04",
+    "gui-05",
+    "gui-06",
+    "gui-07"
+   ],
+   "description": "OneOS 启动进入图形桌面，终端、文件管理器、编辑器、系统监视器、浏览器、分形演示都能用"
+  },
+  {
+   "id": "M10",
+   "title": "全栈闭环与自举",
+   "labs": [
+    "tc-14",
+    "rtl-11"
+   ],
+   "description": "自研工具链构建整个 OneOS，在 one-emu 与 one-cpu 上启动，one-cc 在 OneOS 里自举"
+  }
+ ]
+}

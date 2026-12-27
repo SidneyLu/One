@@ -1,0 +1,6 @@
+mode=a3 b=0 arith=1 nested=1
+unsigned=1 chars=1 expr=1 wide=1
+a=20 arch=aarch64-lp64
+level>=3
+level==3
+[exit 0]

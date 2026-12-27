@@ -1,0 +1,13 @@
+# Everything is built inside WSL: keep LF line endings in the working tree.
+* text=auto eol=lf
+
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+
+*.png binary
+*.ppm binary
+*.bin binary
+*.img binary
+*.pcap binary
+*.psf binary
+*.gz binary

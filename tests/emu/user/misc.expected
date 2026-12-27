@@ -1,0 +1,6 @@
+uname=0 machine=aarch64
+getpid positive: yes
+monotonic: yes
+getrandom=16
+unknown syscall=-38
+[exit 0]

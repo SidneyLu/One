@@ -1,0 +1,23 @@
+# Disassembly of a linked executable: addresses, raw bytes, symbol labels, resolved branch targets.
+# RUN: %ref_mc -triple=aarch64 -filetype=obj %S/Inputs/obj.s -o %t.o
+# RUN: %ref_mc -triple=aarch64 -filetype=obj %S/Inputs/external.s -o %t2.o
+# RUN: %ref_ld -static --image-base=0x400000 %t.o %t2.o -o %t.exe
+# RUN: %objdump -d %t.exe | FileCheck %s
+# AUTOCHECK: %ref_mc -triple=aarch64 -filetype=obj %S/Inputs/obj.s -o %t.o && %ref_mc -triple=aarch64 -filetype=obj %S/Inputs/external.s -o %t2.o && %ref_ld -static --image-base=0x400000 %t.o %t2.o -o %t.exe && %ref_objdump -d %t.exe
+# CHECK: Disassembly{{[[:space:]]+}}of{{[[:space:]]+}}section{{[[:space:]]+}}.text:
+# CHECK: 0000000000410168{{[[:space:]]+}}<_start>:
+# CHECK: 410168:{{[[:space:]]+}}d503201f{{[[:space:]]+}}nop
+# CHECK: 41016c:{{[[:space:]]+}}10f7ff60{{[[:space:]]+}}adr{{[[:space:]]+}}x0,{{[[:space:]]+}}0x400158{{[[:space:]]+}}<message>
+# CHECK: 410170:{{[[:space:]]+}}94000004{{[[:space:]]+}}bl{{[[:space:]]+}}0x410180{{[[:space:]]+}}<helper>
+# CHECK: 410174:{{[[:space:]]+}}94000007{{[[:space:]]+}}bl{{[[:space:]]+}}0x410190{{[[:space:]]+}}<external_fn>
+# CHECK: 410178:{{[[:space:]]+}}d2800ba8{{[[:space:]]+}}mov{{[[:space:]]+}}x8,{{[[:space:]]+}}#0x5d{{[[:space:]]+}}//{{[[:space:]]+}}=93
+# CHECK: 41017c:{{[[:space:]]+}}d4000001{{[[:space:]]+}}svc{{[[:space:]]+}}#0
+# CHECK: 0000000000410180{{[[:space:]]+}}<helper>:
+# CHECK: 410180:{{[[:space:]]+}}580800c1{{[[:space:]]+}}ldr{{[[:space:]]+}}x1,{{[[:space:]]+}}0x420198{{[[:space:]]+}}<counter>
+# CHECK: 410184:{{[[:space:]]+}}91000421{{[[:space:]]+}}add{{[[:space:]]+}}x1,{{[[:space:]]+}}x1,{{[[:space:]]+}}#0x1
+# CHECK: 410188:{{[[:space:]]+}}d65f03c0{{[[:space:]]+}}ret
+# CHECK: 000000000041018c{{[[:space:]]+}}<weak_fn>:
+# CHECK: 41018c:{{[[:space:]]+}}d65f03c0{{[[:space:]]+}}ret
+# CHECK: 0000000000410190{{[[:space:]]+}}<external_fn>:
+# CHECK: 410190:{{[[:space:]]+}}d2800000{{[[:space:]]+}}mov{{[[:space:]]+}}x0,{{[[:space:]]+}}#0x0{{[[:space:]]+}}//{{[[:space:]]+}}=0
+# CHECK: 410194:{{[[:space:]]+}}d65f03c0{{[[:space:]]+}}ret

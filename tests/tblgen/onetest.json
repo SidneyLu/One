@@ -1,0 +1,5 @@
+{
+  "format": "lit",
+  "suffixes": [".td"],
+  "requires": ["llvm-tblgen"]
+}

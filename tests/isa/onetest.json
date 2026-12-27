@@ -1,0 +1,7 @@
+{
+  "format": "isa",
+  "crt": "isa/common/crt_sys.s",
+  "ldscript": "isa/common/link.ld",
+  "features": "sys",
+  "timeout": 30
+}

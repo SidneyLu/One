@@ -1,0 +1,122 @@
+/* Integer types: sizes, unsigned char, signed char, short, unsigned wraparound, long long, _Bool.
+ * Out-of-range conversions to signed types wrap modulo 2^N, as clang does on AArch64. */
+int putint(int v);
+int putlong(long v);
+int putuint(unsigned v);
+int putulong(unsigned long v);
+int putnl(void);
+int putch(int c);
+
+int main(void) {
+    char c = 250;
+    signed char sc = -100;
+    unsigned char uc = 250;
+    short s = -30000;
+    unsigned short us = 65535;
+    unsigned u = 4000000000U;
+    unsigned long ul = 18446744073709551615UL;
+    long long ll = -9000000000000000000LL;
+    unsigned long long ull = 1ULL << 63;
+    _Bool b = 42;
+    putint(sizeof(char));
+    putint(sizeof(signed char));
+    putint(sizeof(short));
+    putint(sizeof(int));
+    putint(sizeof(long));
+    putint(sizeof(long long));
+    putint(sizeof(void *));
+    putint(sizeof(_Bool));
+    putint(sizeof(unsigned short));
+    putnl();
+    c += 10;
+    putint(c);
+    putch(32);
+    sc -= 30;
+    putint(sc);
+    putch(32);
+    uc = uc + 10;
+    putint(uc);
+    putch(32);
+    s = s - 10000;
+    putint(s);
+    putch(32);
+    us = us + 1;
+    putint(us);
+    putnl();
+    putuint(u);
+    putch(32);
+    putuint(u + 500000000U);
+    putch(32);
+    putuint(-1);
+    putch(32);
+    putuint(0U - 1U);
+    putnl();
+    putulong(ul);
+    putch(32);
+    putulong(ul + 2);
+    putch(32);
+    putulong(ul / 3);
+    putnl();
+    putlong(ll);
+    putch(32);
+    putulong(ull);
+    putch(32);
+    putulong(ull >> 62);
+    putch(32);
+    putlong(ll / 1000000000LL);
+    putnl();
+    putint(b);
+    b = 0;
+    putint(b);
+    b = -1;
+    putint(b);
+    b = 256;
+    putint(b);
+    b = (_Bool)0x100000000L;
+    putint(b);
+    b = !b;
+    putint(b);
+    putnl();
+    putint((unsigned char)-1);
+    putch(32);
+    putint((signed char)255);
+    putch(32);
+    putint((short)70000);
+    putch(32);
+    putint((unsigned short)-2);
+    putch(32);
+    putint((signed char)0x80);
+    putnl();
+    putlong((long)(int)3000000000U);
+    putch(32);
+    putulong((unsigned long)-1L);
+    putch(32);
+    putlong((long)4294967295U);
+    putch(32);
+    putlong((long)(unsigned)-1);
+    putch(32);
+    putlong((long)(short)-1);
+    putch(32);
+    putlong((long)(unsigned short)-1);
+    putnl();
+    {
+        unsigned char bytes[4];
+        unsigned sum = 0;
+        int i;
+        for (i = 0; i < 4; i++)
+            bytes[i] = (unsigned char)(i * 100);
+        for (i = 0; i < 4; i++)
+            sum = sum * 256 + bytes[i];
+        putuint(sum);
+        putnl();
+    }
+    {
+        short h[3] = {-1, 32767, -32768};
+        long t = h[0] + h[1] + h[2];
+        putlong(t);
+        putch(32);
+        putint(h[1] + 1);
+        putnl();
+    }
+    return 0;
+}

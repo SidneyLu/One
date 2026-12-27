@@ -1,0 +1,11 @@
+lt 41
+eq 26
+gt 52
+neg 52
+zero 26
+nan 32
+nann 32
+self 1
+inf 52
+ninf 41
+[exit 0]
