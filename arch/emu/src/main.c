@@ -63,6 +63,8 @@ int main(int argc, char **argv) {
     const char *disk_path = NULL;
     const char *net_spec = NULL;
     const char *pcap_path = NULL;
+    const char *qmp_spec = NULL;
+    int gui_mode = 0;
     const char *cache_specs[4];
     int n_cache_specs = 0;
     const char *bp_spec = NULL;
@@ -137,6 +139,17 @@ int main(int argc, char **argv) {
                 return 1;
             }
             pcap_path = argv[i];
+        } else if (strcmp(arg, "--gui") == 0) {
+            gui_mode = 1;
+        } else if (strcmp(arg, "--headless") == 0) {
+            gui_mode = 1;
+        } else if (strcmp(arg, "--qmp") == 0) {
+            if (++i >= argc) {
+                fprintf(stderr, "one-emu: error: missing argument for --qmp\n");
+                return 1;
+            }
+            qmp_spec = argv[i];
+            (void)qmp_spec;
         } else if (strcmp(arg, "--perf") == 0) {
             perf_mode = 1;
         } else if (strcmp(arg, "--cache") == 0) {
@@ -221,6 +234,9 @@ int main(int argc, char **argv) {
         }
         if (net_spec) {
             (void)emu_dev_attach_net(emu, net_spec, pcap_path);
+        }
+        if (gui_mode) {
+            (void)emu_dev_enable_gui(emu, 1);
         }
         one_emu_reset(emu, entry);
     }

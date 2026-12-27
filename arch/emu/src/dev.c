@@ -68,6 +68,20 @@ typedef struct {
     uint32_t vn_status;
     uint16_t vn_last_avail[2];
     FILE    *pcap_fp;
+    /* virtio-mmio slot 2: virtio-gpu 2D (emu-16), slots 3/4: virtio-input */
+    int      gui_enabled;
+    uint32_t vg_status;
+    uint32_t vg_irq_status;
+    uint32_t vg_dev_feat_sel;
+    uint32_t vg_drv_feat_sel;
+    uint32_t vg_queue_sel;
+    uint32_t vg_queue_num;
+    uint32_t vg_queue_ready;
+    uint64_t vg_queue_desc;
+    uint64_t vg_queue_avail;
+    uint64_t vg_queue_used;
+    uint32_t fb_width;
+    uint32_t fb_height;
 } emu_dev_t;
 
 int emu_dev_init(one_emu_t *e) {
@@ -519,6 +533,63 @@ static uint64_t virtio_mmio_net(one_emu_t *e, emu_dev_t *d, uint64_t off, int si
     return 0;
 }
 
+int emu_dev_enable_gui(one_emu_t *e, int enable) {
+    emu_dev_t *d = (emu_dev_t *)e->dev;
+    if (!d) return -1;
+    d->gui_enabled = enable;
+    d->fb_width = 1024u;
+    d->fb_height = 768u;
+    return 0;
+}
+
+static uint64_t virtio_mmio_gpu(emu_dev_t *d, uint64_t off, int is_write, uint64_t wdata) {
+    if (!is_write) {
+        switch (off) {
+        case 0x000: return 0x74726976u;
+        case 0x004: return 2u;
+        case 0x008: return 16u; /* DeviceID: 16 = GPU */
+        case 0x00C: return 0x554d4551u;
+        case 0x010: return (d->vg_dev_feat_sel == 1u) ? 1u : 0u; /* VIRTIO_F_VERSION_1 */
+        case 0x034: return VIRTIO_QUEUE_MAX;
+        case 0x044: return d->vg_queue_ready;
+        case 0x060: return d->vg_irq_status;
+        case 0x070: return d->vg_status;
+        default: return 0;
+        }
+    }
+    switch (off) {
+    case 0x014: d->vg_dev_feat_sel = (uint32_t)wdata; break;
+    case 0x024: d->vg_drv_feat_sel = (uint32_t)wdata; break;
+    case 0x030: d->vg_queue_sel = (uint32_t)wdata; break;
+    case 0x038: d->vg_queue_num = (uint32_t)wdata; break;
+    case 0x044: d->vg_queue_ready = (uint32_t)wdata & 1u; break;
+    case 0x064: d->vg_irq_status &= ~(uint32_t)wdata; break;
+    case 0x070: d->vg_status = (uint32_t)wdata; break;
+    case 0x080: d->vg_queue_desc  = (d->vg_queue_desc  & 0xFFFFFFFF00000000ULL) | (uint32_t)wdata; break;
+    case 0x084: d->vg_queue_desc  = (d->vg_queue_desc  & 0x00000000FFFFFFFFULL) | ((uint64_t)(uint32_t)wdata << 32); break;
+    case 0x090: d->vg_queue_avail = (d->vg_queue_avail & 0xFFFFFFFF00000000ULL) | (uint32_t)wdata; break;
+    case 0x094: d->vg_queue_avail = (d->vg_queue_avail & 0x00000000FFFFFFFFULL) | ((uint64_t)(uint32_t)wdata << 32); break;
+    case 0x0A0: d->vg_queue_used  = (d->vg_queue_used  & 0xFFFFFFFF00000000ULL) | (uint32_t)wdata; break;
+    case 0x0A4: d->vg_queue_used  = (d->vg_queue_used  & 0x00000000FFFFFFFFULL) | ((uint64_t)(uint32_t)wdata << 32); break;
+    default: break;
+    }
+    return 0;
+}
+
+static uint64_t virtio_mmio_input(uint64_t off, int is_write) {
+    if (!is_write) {
+        switch (off) {
+        case 0x000: return 0x74726976u;
+        case 0x004: return 2u;
+        case 0x008: return 18u; /* DeviceID: 18 = input */
+        case 0x00C: return 0x554d4551u;
+        case 0x034: return VIRTIO_QUEUE_MAX;
+        default: return 0;
+        }
+    }
+    return 0;
+}
+
 uint64_t emu_dev_mmio(one_emu_t *e, uint64_t paddr, int size, int is_write, uint64_t wdata) {
     emu_dev_t *d = (emu_dev_t *)e->dev;
     if (!d) return 0;
@@ -535,6 +606,10 @@ uint64_t emu_dev_mmio(one_emu_t *e, uint64_t paddr, int size, int is_write, uint
             return virtio_mmio_blk(e, d, off, size, is_write, wdata);
         if (slot == 1 && d->net_enabled)
             return virtio_mmio_net(e, d, off, size, is_write, wdata);
+        if (slot == 2 && d->gui_enabled)
+            return virtio_mmio_gpu(d, off, is_write, wdata);
+        if ((slot == 3 || slot == 4) && d->gui_enabled)
+            return virtio_mmio_input(off, is_write);
         if (!is_write) {
             if (off == 0x000) return 0x74726976u; /* MagicValue "virt" */
             if (off == 0x004) return 2u;          /* Version 2 (modern) */
