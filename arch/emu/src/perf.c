@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "emu_internal.h"
 
@@ -41,7 +42,14 @@ typedef struct {
     uint8_t *pht;
     uint64_t bp_branch;
     uint64_t bp_mispred;
+    double start_sec;
 } emu_perf_t;
+
+static double now_sec(void) {
+    struct timespec ts;
+    timespec_get(&ts, TIME_UTC);
+    return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+}
 
 static uint32_t log2_u32(uint32_t x) {
     uint32_t s = 0;
@@ -142,7 +150,10 @@ static emu_perf_t *perf_ensure(one_emu_t *e) {
 
 void emu_perf_enable(one_emu_t *e) {
     emu_perf_t *p = perf_ensure(e);
-    if (p) p->enabled = 1;
+    if (p) {
+        p->enabled = 1;
+        p->start_sec = now_sec();
+    }
 }
 
 int emu_perf_config_cache(one_emu_t *e, const char *spec) {
@@ -226,6 +237,9 @@ void emu_perf_report(one_emu_t *e, FILE *fp) {
     fprintf(fp, "perf.bp.branch %llu\n", (unsigned long long)p->bp_branch);
     fprintf(fp, "perf.bp.mispred %llu\n", (unsigned long long)p->bp_mispred);
     fprintf(fp, "perf.cycles %llu\n", (unsigned long long)cycles);
+    double elapsed = now_sec() - p->start_sec;
+    double mips = (elapsed > 1e-9) ? ((double)e->insn_count / (elapsed * 1e6)) : 0.0;
+    fprintf(fp, "perf.mips %.2f\n", mips);
 }
 
 void emu_perf_free(one_emu_t *e) {
