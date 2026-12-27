@@ -120,10 +120,15 @@ module one_cpu_top #(parameter int VLEN = 128) (
     logic        do_store, do_store2, do_semi;
     logic [1:0]  mem_size;
     logic [63:0] mem_addr, store_val, store_val2;
+    logic [7:0]  commit_flags;
 
-    // Memory read helper (supports RAM; MMIO added in rtl-04)
+    // Memory read helper: routes addresses below RAM_BASE (0x4000_0000) to MMIO.
     function automatic logic [63:0] mem_rd_sized(input logic [63:0] addr, input logic [1:0] sz);
-        logic [63:0] w = one_pmem_read(addr);
+        logic [63:0] w;
+        if (addr < 64'h4000_0000) begin
+            return one_mmio_read(addr, 32'(1 << sz));
+        end
+        w = one_pmem_read(addr);
         unique case (sz)
             2'd0: return {56'd0, w[addr[2:0]*8 +: 8]};
             2'd1: return {48'd0, w[addr[2:1]*16 +: 16]};
@@ -159,8 +164,9 @@ module one_cpu_top #(parameter int VLEN = 128) (
         mem_size    = 2'd3;
         mem_addr    = 64'd0;
         store_val   = 64'd0;
-        store_val2  = 64'd0;
-        do_semi     = 1'b0;
+        store_val2   = 64'd0;
+        do_semi      = 1'b0;
+        commit_flags = 8'h0;
 
         // ADR / ADRP
         if ((insn & 32'h1f00_0000) == 32'h1000_0000) begin
@@ -432,11 +438,12 @@ module one_cpu_top #(parameter int VLEN = 128) (
             mem_size = insn[31:30];
             mem_addr = get_xn_sp(rn) + ({52'd0, insn[21:10]} << mem_size);
             if (insn[23:22] == 2'd0) begin do_store = 1'b1; store_val = get_x(rd); end
-            else if (insn[23:22] == 2'd1) begin wb_en = (rd != 5'd31); wb_val = mem_rd_sized(mem_addr, mem_size); end
-            else if (insn[23:22] == 2'd2) begin wb_en = (rd != 5'd31); wb_val = sext64(mem_rd_sized(mem_addr, mem_size), 8 << mem_size); end
+            else if (insn[23:22] == 2'd1) begin wb_en = (rd != 5'd31); wb_val = mem_rd_sized(mem_addr, mem_size); commit_flags[0] = (mem_addr < 64'h4000_0000); end
+            else if (insn[23:22] == 2'd2) begin wb_en = (rd != 5'd31); wb_val = sext64(mem_rd_sized(mem_addr, mem_size), 8 << mem_size); commit_flags[0] = (mem_addr < 64'h4000_0000); end
             else if (mem_size != 2'd2) begin
                 wb_en  = (rd != 5'd31);
                 wb_val = {32'd0, 32'(sext64(mem_rd_sized(mem_addr, mem_size), 8 << mem_size))};
+                commit_flags[0] = (mem_addr < 64'h4000_0000);
             end
         end
         // Single load/store (unscaled, pre/post-index, reg offset)
@@ -452,11 +459,12 @@ module one_cpu_top #(parameter int VLEN = 128) (
                 mem_addr = base + extend_val(get_x(rm), insn[15:13], sh, 1'b1);
             end
             if (insn[23:22] == 2'd0) begin do_store = 1'b1; store_val = get_x(rd); end
-            else if (insn[23:22] == 2'd1) begin wb_en = (rd != 5'd31); wb_val = mem_rd_sized(mem_addr, mem_size); end
-            else if (insn[23:22] == 2'd2) begin wb_en = (rd != 5'd31); wb_val = sext64(mem_rd_sized(mem_addr, mem_size), 8 << mem_size); end
+            else if (insn[23:22] == 2'd1) begin wb_en = (rd != 5'd31); wb_val = mem_rd_sized(mem_addr, mem_size); commit_flags[0] = (mem_addr < 64'h4000_0000); end
+            else if (insn[23:22] == 2'd2) begin wb_en = (rd != 5'd31); wb_val = sext64(mem_rd_sized(mem_addr, mem_size), 8 << mem_size); commit_flags[0] = (mem_addr < 64'h4000_0000); end
             else if (mem_size != 2'd2) begin
                 wb_en  = (rd != 5'd31);
                 wb_val = {32'd0, 32'(sext64(mem_rd_sized(mem_addr, mem_size), 8 << mem_size))};
+                commit_flags[0] = (mem_addr < 64'h4000_0000);
             end
         end
         // HLT #0xF000 (semihosting)
@@ -466,12 +474,16 @@ module one_cpu_top #(parameter int VLEN = 128) (
     end
 
     task automatic write_sized(input logic [63:0] addr, input logic [1:0] sz, input logic [63:0] val);
-        unique case (sz)
-            2'd0: one_pmem_write(addr, {56'd0, val[7:0]} << (addr[2:0]*8), 8'h01 << addr[2:0]);
-            2'd1: one_pmem_write(addr, {48'd0, val[15:0]} << (addr[2:1]*16), 8'h03 << (addr[2:1]*2));
-            2'd2: one_pmem_write(addr, {32'd0, val[31:0]} << (addr[2]*32), 8'h0f << (addr[2]*4));
-            default: one_pmem_write(addr, val, 8'hff);
-        endcase
+        if (addr < 64'h4000_0000) begin
+            one_mmio_write(addr, 32'(1 << sz), val);
+        end else begin
+            unique case (sz)
+                2'd0: one_pmem_write(addr, {56'd0, val[7:0]} << (addr[2:0]*8), 8'h01 << addr[2:0]);
+                2'd1: one_pmem_write(addr, {48'd0, val[15:0]} << (addr[2:1]*16), 8'h03 << (addr[2:1]*2));
+                2'd2: one_pmem_write(addr, {32'd0, val[31:0]} << (addr[2]*32), 8'h0f << (addr[2]*4));
+                default: one_pmem_write(addr, val, 8'hff);
+            endcase
+        end
     endtask
 
     initial begin
@@ -498,7 +510,7 @@ module one_cpu_top #(parameter int VLEN = 128) (
             end
             pc   <= next_pc;
             nzcv <= next_nzcv;
-            one_commit(pc, insn, {4'd0, next_nzcv}, 8'h0);
+            one_commit(pc, insn, {4'd0, next_nzcv}, commit_flags);
         end
     end
 endmodule
