@@ -1373,6 +1373,8 @@ static int step_one(one_emu_t *e) {
         }
     } else if ((op0 & 0x7u) == 0x5u) {
         rc = exec_dp_reg(e, pc, insn);
+    } else if (op0 == 0x2u) {
+        rc = emu_exec_sve(e, insn);
     } else if ((op0 & 0x7u) == 0x7u) {
         if (emu_exec_neon(e, insn) == 0) rc = 0;
         else rc = emu_exec_fp_scalar(e, pc, insn);

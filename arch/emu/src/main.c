@@ -65,6 +65,7 @@ int main(int argc, char **argv) {
     int n_cache_specs = 0;
     const char *bp_spec = NULL;
     int perf_mode = 0;
+    uint32_t sve_vl = 0;
     uint64_t mem_size = ONE_EMU_DEFAULT_MEM_SIZE;
     uint64_t max_insns = 0;
     int has_max_insns = 0;
@@ -136,6 +137,13 @@ int main(int argc, char **argv) {
                 return 1;
             }
             bp_spec = argv[i];
+        } else if (strcmp(arg, "--sve-vl") == 0) {
+            uint64_t v = 0;
+            if (++i >= argc || parse_u64(argv[i], &v) != 0) {
+                fprintf(stderr, "one-emu: error: invalid argument for --sve-vl\n");
+                return 1;
+            }
+            sve_vl = (uint32_t)v;
         } else if (strcmp(arg, "--trace-commit") == 0) {
             if (++i >= argc) {
                 fprintf(stderr, "one-emu: error: missing argument for --trace-commit\n");
@@ -168,6 +176,7 @@ int main(int argc, char **argv) {
     memset(&cfg, 0, sizeof(cfg));
     cfg.mem_base = ONE_EMU_DEFAULT_MEM_BASE;
     cfg.mem_size = mem_size;
+    cfg.sve_vl = sve_vl;
     cfg.flags = (semihosting ? ONE_EMU_F_SEMIHOSTING : 0) | (user_mode ? ONE_EMU_F_DEVICES_ONLY : 0);
 
     one_emu_t *emu = one_emu_create(&cfg);
