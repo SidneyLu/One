@@ -221,13 +221,23 @@ static bool load_image() {
 int main(int argc, char **argv) {
     if (!parse_args(argc, argv) || !load_image())
         return 2;
+#if defined(VERILATOR_VERSION_INTEGER) && VERILATOR_VERSION_INTEGER >= 4200000
     auto ctx = std::make_unique<VerilatedContext>();
     ctx->commandArgs(argc, argv);
     auto top = std::make_unique<Vone_cpu_top>(ctx.get());
+#else
+    Verilated::commandArgs(argc, argv);
+    auto top = std::make_unique<Vone_cpu_top>();
+    vluint64_t sim_time = 0;
+#endif
 #ifdef ONE_TRACE
     std::unique_ptr<VerilatedFstC> tfp;
     if (!tb.wave.empty()) {
+#if defined(VERILATOR_VERSION_INTEGER) && VERILATOR_VERSION_INTEGER >= 4200000
         ctx->traceEverOn(true);
+#else
+        Verilated::traceEverOn(true);
+#endif
         tfp = std::make_unique<VerilatedFstC>();
         top->trace(tfp.get(), 99);
         tfp->open(tb.wave.c_str());
@@ -248,15 +258,31 @@ int main(int argc, char **argv) {
         top->clk = 0;
         top->eval();
 #ifdef ONE_TRACE
+#if defined(VERILATOR_VERSION_INTEGER) && VERILATOR_VERSION_INTEGER >= 4200000
         if (tfp) tfp->dump(ctx->time());
+#else
+        if (tfp) tfp->dump(sim_time);
 #endif
+#endif
+#if defined(VERILATOR_VERSION_INTEGER) && VERILATOR_VERSION_INTEGER >= 4200000
         ctx->timeInc(1);
+#else
+        sim_time++;
+#endif
         top->clk = 1;
         top->eval();
 #ifdef ONE_TRACE
+#if defined(VERILATOR_VERSION_INTEGER) && VERILATOR_VERSION_INTEGER >= 4200000
         if (tfp) tfp->dump(ctx->time());
+#else
+        if (tfp) tfp->dump(sim_time);
 #endif
+#endif
+#if defined(VERILATOR_VERSION_INTEGER) && VERILATOR_VERSION_INTEGER >= 4200000
         ctx->timeInc(1);
+#else
+        sim_time++;
+#endif
     };
 
     for (int i = 0; i < 10; i++)

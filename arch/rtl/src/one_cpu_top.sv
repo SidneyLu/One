@@ -81,8 +81,9 @@ module one_cpu_top #(parameter int VLEN = 128) (
     logic [63:0] fetch_word;
     logic [31:0] insn;
     always_comb begin
-        fetch_word = one_pmem_read(pc);
-        insn       = pc[2] ? fetch_word[63:32] : fetch_word[31:0];
+        fetch_word = 64'd0;
+        if (rst_n) fetch_word = one_pmem_read(pc);
+        insn = pc[2] ? fetch_word[63:32] : fetch_word[31:0];
     end
 
     // Shared ALU
