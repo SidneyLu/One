@@ -1,9 +1,173 @@
-/* one-emu: placeholder (C emulator front end). Replace this file with your implementation, see docs/labs/emu/emu-01.md. */
+#include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "emu_internal.h"
+
+static void usage(void) {
+    fputs("usage: one-emu --system X.elf [--mem SIZE] [--semihosting] [--trace-commit F] [--max-insns N]\n"
+          "       one-emu --version\n",
+          stderr);
+}
+
+static int parse_size(const char *s, uint64_t *out) {
+    if (!s || !*s) {
+        return -1;
+    }
+    errno = 0;
+    char *end = NULL;
+    unsigned long long val = strtoull(s, &end, 0);
+    if (errno != 0 || end == s) {
+        return -1;
+    }
+    uint64_t mult = 1;
+    if (*end != '\0') {
+        if (end[1] != '\0') {
+            return -1;
+        }
+        switch (*end) {
+        case 'k':
+        case 'K': mult = 1024ULL; break;
+        case 'm':
+        case 'M': mult = 1024ULL * 1024; break;
+        case 'g':
+        case 'G': mult = 1024ULL * 1024 * 1024; break;
+        default: return -1;
+        }
+    }
+    *out = (uint64_t)val * mult;
+    return 0;
+}
+
+static int parse_u64(const char *s, uint64_t *out) {
+    if (!s || !*s) {
+        return -1;
+    }
+    errno = 0;
+    char *end = NULL;
+    unsigned long long val = strtoull(s, &end, 0);
+    if (errno != 0 || end == s || *end != '\0') {
+        return -1;
+    }
+    *out = (uint64_t)val;
+    return 0;
+}
 
 int main(int argc, char **argv) {
-    (void)argc;
-    (void)argv;
-    fputs("one-emu: ONE_UNIMPLEMENTED (docs/labs/emu/emu-01.md)\n", stderr);
-    return 99;
+    const char *elf_path = NULL;
+    const char *trace_path = NULL;
+    uint64_t mem_size = ONE_EMU_DEFAULT_MEM_SIZE;
+    uint64_t max_insns = 0;
+    int has_max_insns = 0;
+    int semihosting = 0;
+
+    for (int i = 1; i < argc; i++) {
+        const char *arg = argv[i];
+        if (strcmp(arg, "--version") == 0) {
+            printf("one-emu version %s\n", one_emu_version());
+            return 0;
+        } else if (strcmp(arg, "--system") == 0) {
+            if (++i >= argc) {
+                fprintf(stderr, "one-emu: error: missing argument for --system\n");
+                return 1;
+            }
+            elf_path = argv[i];
+        } else if (strcmp(arg, "--mem") == 0) {
+            if (++i >= argc || parse_size(argv[i], &mem_size) != 0) {
+                fprintf(stderr, "one-emu: error: invalid argument for --mem\n");
+                return 1;
+            }
+        } else if (strcmp(arg, "--semihosting") == 0) {
+            semihosting = 1;
+        } else if (strcmp(arg, "--trace-commit") == 0) {
+            if (++i >= argc) {
+                fprintf(stderr, "one-emu: error: missing argument for --trace-commit\n");
+                return 1;
+            }
+            trace_path = argv[i];
+        } else if (strcmp(arg, "--max-insns") == 0) {
+            if (++i >= argc || parse_u64(argv[i], &max_insns) != 0) {
+                fprintf(stderr, "one-emu: error: invalid argument for --max-insns\n");
+                return 1;
+            }
+            has_max_insns = 1;
+        } else if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0) {
+            usage();
+            return 0;
+        } else {
+            fprintf(stderr, "one-emu: error: unknown option '%s'\n", arg);
+            usage();
+            return 1;
+        }
+    }
+
+    if (!elf_path) {
+        fprintf(stderr, "one-emu: error: --system <elf> is required\n");
+        usage();
+        return 1;
+    }
+
+    one_emu_config_t cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.mem_base = ONE_EMU_DEFAULT_MEM_BASE;
+    cfg.mem_size = mem_size;
+    cfg.flags = semihosting ? ONE_EMU_F_SEMIHOSTING : 0;
+
+    one_emu_t *emu = one_emu_create(&cfg);
+    if (!emu) {
+        return 1;
+    }
+
+    uint64_t entry = 0;
+    if (one_emu_load_elf(emu, elf_path, &entry) != ONE_EMU_OK) {
+        one_emu_destroy(emu);
+        return 1;
+    }
+    one_emu_reset(emu, entry);
+
+    FILE *trace_fp = NULL;
+    int close_trace = 0;
+    if (trace_path) {
+        if (strcmp(trace_path, "-") == 0) {
+            trace_fp = stdout;
+        } else {
+            trace_fp = fopen(trace_path, "w");
+            if (!trace_fp) {
+                fprintf(stderr, "one-emu: error: cannot open trace file '%s'\n", trace_path);
+                one_emu_destroy(emu);
+                return 1;
+            }
+            close_trace = 1;
+        }
+        emu_set_trace(emu, trace_fp);
+    }
+
+    int exit_code = 0;
+    uint64_t executed = 0;
+    for (;;) {
+        if (has_max_insns && executed >= max_insns) {
+            exit_code = 124;
+            break;
+        }
+        int rc = one_emu_step(emu, 1);
+        if (rc == ONE_EMU_HALTED) {
+            exit_code = one_emu_exit_code(emu);
+            break;
+        }
+        if (rc != ONE_EMU_OK) {
+            exit_code = 1;
+            break;
+        }
+        executed++;
+    }
+
+    if (trace_fp) {
+        fflush(trace_fp);
+        if (close_trace) {
+            fclose(trace_fp);
+        }
+    }
+    one_emu_destroy(emu);
+    return exit_code;
 }

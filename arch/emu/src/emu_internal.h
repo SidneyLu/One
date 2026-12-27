@@ -1,0 +1,42 @@
+#ifndef ONE_EMU_INTERNAL_H
+#define ONE_EMU_INTERNAL_H
+
+#include <stdio.h>
+
+#include "one_emu.h"
+
+#define ONE_EMU_DEFAULT_MEM_BASE 0x40000000ULL
+#define ONE_EMU_DEFAULT_MEM_SIZE (128ULL * 1024 * 1024)
+#define ONE_EMU_MAX_MEM_SIZE     (1024ULL * 1024 * 1024)
+
+/* Platform reset PSTATE: EL1h (0x5), DAIF masked (0x3c0), Z=1 (0x40000000). */
+#define ONE_EMU_RESET_PSTATE 0x400003c5u
+
+struct one_emu {
+    one_emu_config_t cfg;
+    uint8_t *ram;
+    uint64_t ram_base;
+    uint64_t ram_size;
+    a64_state_t st;
+    int halted;
+    int exit_code;
+    int error;
+    uint64_t insn_count;
+    FILE *trace_fp;
+};
+
+/* Memory helpers (mem.c). Return 0 on success, -1 on fault. */
+int emu_mem_read8(one_emu_t *e, uint64_t paddr, uint8_t *out);
+int emu_mem_read16(one_emu_t *e, uint64_t paddr, uint16_t *out);
+int emu_mem_read32(one_emu_t *e, uint64_t paddr, uint32_t *out);
+int emu_mem_read64(one_emu_t *e, uint64_t paddr, uint64_t *out);
+
+int emu_mem_write8(one_emu_t *e, uint64_t paddr, uint8_t val);
+int emu_mem_write16(one_emu_t *e, uint64_t paddr, uint16_t val);
+int emu_mem_write32(one_emu_t *e, uint64_t paddr, uint32_t val);
+int emu_mem_write64(one_emu_t *e, uint64_t paddr, uint64_t val);
+
+/* Trace control used by main.c. */
+void emu_set_trace(one_emu_t *e, FILE *fp);
+
+#endif /* ONE_EMU_INTERNAL_H */
