@@ -7,6 +7,7 @@ void kmain(void) {
     gic_init();
     timer_init();
     pmm_init();
+    vm_init();
     irq_enable();
     while (timer_get_ticks() < 3) {
         cpu_wfi();

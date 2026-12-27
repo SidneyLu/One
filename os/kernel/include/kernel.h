@@ -41,6 +41,15 @@ void    *pmm_alloc(void);
 void     pmm_free(void *page);
 uint64_t pmm_free_count(void);
 
+#define KERNEL_VA_BASE 0xFFFF000000000000UL
+
+/* Virtual memory (vm.c) */
+void     vm_init(void);
+uint64_t vm_kernel_pgtbl(void);
+int      vm_map_page(uint64_t *l0, uint64_t va, uint64_t pa, uint64_t flags);
+void     vm_switch_ttbr0(uint64_t pa);
+void     vm_tlbi_all(void);
+
 /* Entry */
 void kmain(void);
 
