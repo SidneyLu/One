@@ -30,7 +30,7 @@ static char *read_all(const char *path) {
 int main(int argc, char **argv) {
     const char *in_path = NULL;
     const char *out_path = NULL;
-    int mode_pp = 0, mode_syntax = 0, mode_emit_llvm = 0;
+    int mode_pp = 0, mode_syntax = 0, mode_emit_llvm = 0, mode_compile_only = 0, mode_asm = 0;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--version") == 0) {
@@ -38,13 +38,19 @@ int main(int argc, char **argv) {
             return 0;
         } else if (strcmp(argv[i], "-E") == 0) mode_pp = 1;
         else if (strcmp(argv[i], "-P") == 0) { /* no line markers */ }
+        else if (strcmp(argv[i], "-c") == 0) mode_compile_only = 1;
         else if (strcmp(argv[i], "-fsyntax-only") == 0) mode_syntax = 1;
-        else if (strcmp(argv[i], "-S") == 0) { /* asm/IR output */ }
+        else if (strcmp(argv[i], "-S") == 0) mode_asm = 1;
         else if (strcmp(argv[i], "-emit-llvm") == 0) mode_emit_llvm = 1;
         else if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) out_path = argv[++i];
-        else if (argv[i][0] == '-') { /* ignore other driver flags */ }
+        else if ((strcmp(argv[i], "-I") == 0 || strcmp(argv[i], "-D") == 0 ||
+                  strcmp(argv[i], "-T") == 0 || strcmp(argv[i], "-L") == 0 ||
+                  strcmp(argv[i], "-l") == 0 || strcmp(argv[i], "--target") == 0 ||
+                  strcmp(argv[i], "--features") == 0) && i + 1 < argc) { i++; }
+        else if (argv[i][0] == '-') { /* accept -O*, -std=*, -W*, -f*, -m* */ }
         else in_path = argv[i];
     }
+    (void)mode_compile_only; (void)mode_asm;
 
     if (!in_path) {
         fputs("one-cc: error: no input file\n", stderr);
