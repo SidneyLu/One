@@ -63,6 +63,10 @@ int      virtio_blk_write(uint64_t sector, const void *buf);
 int      fs_init(void);
 int      fs_is_mounted(void);
 uint32_t fs_total_blocks(void);
+int      fs_write_file(const char *name, const char *data, size_t len);
+int      fs_read_file(const char *name, char *out, size_t cap);
+int      fs_delete_file(const char *name);
+int      fs_list_dir(char *out, size_t cap);
 
 /* FP/SIMD/SVE lazy switching (fpu.c) */
 void     fpu_init(void);

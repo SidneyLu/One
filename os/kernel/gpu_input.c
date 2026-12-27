@@ -472,6 +472,11 @@ static int str_eq(const char *a, const char *b) {
     return (*a == *b);
 }
 
+static int str_starts(const char *s, const char *prefix) {
+    while (*prefix) { if (*s++ != *prefix++) return 0; }
+    return 1;
+}
+
 static void str_set(char *dst, const char *src, int cap) {
     int i = 0;
     while (src[i] && i + 1 < cap) { dst[i] = src[i]; i++; }
@@ -633,6 +638,12 @@ static void handle_event(const virtio_input_ev_t *ev, int *dirty_full, int *dirt
             } else if (cur_x >= term_x && cur_x <= term_x + 380 &&
                        cur_y >= term_y && cur_y <= term_y + 30) {
                 dragging = 2; drag_ox = cur_x - term_x; drag_oy = cur_y - term_y;
+            } else if (cur_x >= 28 && cur_x <= 84 && cur_y >= 132 && cur_y <= 188) {
+                /* FILES icon -> list OneFS root directory in terminal */
+                if (fs_list_dir(term_reply, sizeof(term_reply)) <= 0) {
+                    str_set(term_reply, "EMPTY DISK", sizeof(term_reply));
+                }
+                *dirty_full = 1;
             } else if (cur_x >= 28 && cur_x <= 84 && cur_y >= 232 && cur_y <= 288) {
                 frac_visible = 1;
                 *dirty_full = 1;
@@ -652,10 +663,30 @@ static void handle_event(const virtio_input_ev_t *ev, int *dirty_full, int *dirt
             if (str_eq(term_line, "CLEAR")) {
                 str_set(term_reply, "", sizeof(term_reply));
             } else if (str_eq(term_line, "HELP")) {
-                str_set(term_reply, "CLEAR DEMO HELP", sizeof(term_reply));
+                str_set(term_reply, "LS CAT TOUCH RM", sizeof(term_reply));
             } else if (str_eq(term_line, "DEMO")) {
                 frac_visible = 1;
                 str_set(term_reply, "FRACTAL OPENED", sizeof(term_reply));
+            } else if (str_eq(term_line, "LS")) {
+                if (fs_list_dir(term_reply, sizeof(term_reply)) <= 0) {
+                    str_set(term_reply, "EMPTY DISK", sizeof(term_reply));
+                }
+            } else if (str_starts(term_line, "CAT ")) {
+                if (fs_read_file(term_line + 4, term_reply, sizeof(term_reply)) < 0) {
+                    str_set(term_reply, "NOT FOUND", sizeof(term_reply));
+                }
+            } else if (str_starts(term_line, "TOUCH ")) {
+                if (fs_write_file(term_line + 6, "OK", 2) == 0) {
+                    str_set(term_reply, "CREATED", sizeof(term_reply));
+                } else {
+                    str_set(term_reply, "FS ERROR", sizeof(term_reply));
+                }
+            } else if (str_starts(term_line, "RM ")) {
+                if (fs_delete_file(term_line + 3) == 0) {
+                    str_set(term_reply, "DELETED", sizeof(term_reply));
+                } else {
+                    str_set(term_reply, "NOT FOUND", sizeof(term_reply));
+                }
             } else if (term_len > 0) {
                 str_set(term_reply, term_line, sizeof(term_reply));
             }
