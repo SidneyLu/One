@@ -480,7 +480,9 @@ static int exec_branch_sys(one_emu_t *e, uint64_t pc, uint32_t insn, uint64_t *n
     if ((insn & 0xFF000010u) == 0x54000000u) {
         int64_t imm = sext((insn >> 5) & 0x7FFFFu, 19) << 2;
         unsigned cond = insn & 0xFu;
-        if (cond_holds(get_nzcv(&e->st), cond)) {
+        int taken = cond_holds(get_nzcv(&e->st), cond);
+        if (e->perf) emu_perf_branch(e, pc, taken);
+        if (taken) {
             *next_pc = pc + (uint64_t)imm;
         }
         return 0;
@@ -496,7 +498,9 @@ static int exec_branch_sys(one_emu_t *e, uint64_t pc, uint32_t insn, uint64_t *n
         if (!sf) {
             val = (uint32_t)val;
         }
-        if (is_nz ? (val != 0) : (val == 0)) {
+        int taken = is_nz ? (val != 0) : (val == 0);
+        if (e->perf) emu_perf_branch(e, pc, taken);
+        if (taken) {
             *next_pc = pc + (uint64_t)imm;
         }
         return 0;
@@ -509,7 +513,9 @@ static int exec_branch_sys(one_emu_t *e, uint64_t pc, uint32_t insn, uint64_t *n
         int64_t imm = sext((insn >> 5) & 0x3FFFu, 14) << 2;
         unsigned rt = insn & 0x1Fu;
         int bit = (int)((get_x(&e->st, rt) >> bit_pos) & 1u);
-        if (is_nz ? bit : !bit) {
+        int taken = is_nz ? bit : !bit;
+        if (e->perf) emu_perf_branch(e, pc, taken);
+        if (taken) {
             *next_pc = pc + (uint64_t)imm;
         }
         return 0;
@@ -625,6 +631,7 @@ static int tr_data(one_emu_t *e, uint64_t va, int is_write, uint64_t *pa_out) {
 static int mem_read_sized(one_emu_t *e, uint64_t addr, unsigned size, uint64_t *out) {
     uint64_t pa = addr;
     if (tr_data(e, addr, 0, &pa) != 0) return -2;
+    if (e->perf) emu_perf_dmem(e, pa, 0);
     addr = pa;
     switch (size) {
     case 0: {
@@ -655,6 +662,7 @@ static int mem_read_sized(one_emu_t *e, uint64_t addr, unsigned size, uint64_t *
 static int mem_write_sized(one_emu_t *e, uint64_t addr, unsigned size, uint64_t val) {
     uint64_t pa = addr;
     if (tr_data(e, addr, 1, &pa) != 0) return -2;
+    if (e->perf) emu_perf_dmem(e, pa, 1);
     addr = pa;
     switch (size) {
     case 0: return emu_mem_write8(e, addr, (uint8_t)val);

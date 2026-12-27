@@ -94,4 +94,13 @@ int emu_dev_irq_pending(one_emu_t *e);
 int emu_mmu_translate(one_emu_t *e, uint64_t va, int acc, unsigned el, uint64_t *pa_out, uint32_t *fsc_out);
 int emu_mmu_translate_attr(one_emu_t *e, uint64_t va, int acc, unsigned el, uint64_t *pa_out, uint32_t *fsc_out, uint8_t *attr_out);
 
+/* Performance model: cache, branch predictor, pipeline timing (perf.c). */
+void emu_perf_enable(one_emu_t *e);
+int emu_perf_config_cache(one_emu_t *e, const char *spec);
+int emu_perf_config_bp(one_emu_t *e, const char *spec);
+void emu_perf_dmem(one_emu_t *e, uint64_t paddr, int is_write);
+void emu_perf_branch(one_emu_t *e, uint64_t pc, int taken);
+void emu_perf_report(one_emu_t *e, FILE *fp);
+void emu_perf_free(one_emu_t *e);
+
 #endif /* ONE_EMU_INTERNAL_H */

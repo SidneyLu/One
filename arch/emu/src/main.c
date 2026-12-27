@@ -61,6 +61,10 @@ int main(int argc, char **argv) {
     const char *trace_path = NULL;
     const char *gdb_spec = NULL;
     const char *disk_path = NULL;
+    const char *cache_specs[4];
+    int n_cache_specs = 0;
+    const char *bp_spec = NULL;
+    int perf_mode = 0;
     uint64_t mem_size = ONE_EMU_DEFAULT_MEM_SIZE;
     uint64_t max_insns = 0;
     int has_max_insns = 0;
@@ -118,6 +122,20 @@ int main(int argc, char **argv) {
                 return 1;
             }
             disk_path = argv[i];
+        } else if (strcmp(arg, "--perf") == 0) {
+            perf_mode = 1;
+        } else if (strcmp(arg, "--cache") == 0) {
+            if (++i >= argc || n_cache_specs >= 4) {
+                fprintf(stderr, "one-emu: error: invalid argument for --cache\n");
+                return 1;
+            }
+            cache_specs[n_cache_specs++] = argv[i];
+        } else if (strcmp(arg, "--bp") == 0) {
+            if (++i >= argc) {
+                fprintf(stderr, "one-emu: error: missing argument for --bp\n");
+                return 1;
+            }
+            bp_spec = argv[i];
         } else if (strcmp(arg, "--trace-commit") == 0) {
             if (++i >= argc) {
                 fprintf(stderr, "one-emu: error: missing argument for --trace-commit\n");
@@ -200,6 +218,21 @@ int main(int argc, char **argv) {
 
     emu_set_itrace(emu, itrace);
     emu_set_ftrace(emu, ftrace);
+    if (perf_mode) {
+        emu_perf_enable(emu);
+    }
+    for (int ci = 0; ci < n_cache_specs; ci++) {
+        if (emu_perf_config_cache(emu, cache_specs[ci]) != 0) {
+            fprintf(stderr, "one-emu: error: invalid --cache spec '%s'\n", cache_specs[ci]);
+            one_emu_destroy(emu);
+            return 1;
+        }
+    }
+    if (bp_spec && emu_perf_config_bp(emu, bp_spec) != 0) {
+        fprintf(stderr, "one-emu: error: invalid --bp spec '%s'\n", bp_spec);
+        one_emu_destroy(emu);
+        return 1;
+    }
     if (ftrace || debug_mode) {
         emu_dbg_load_syms(emu, elf_path);
     }
@@ -235,6 +268,10 @@ int main(int argc, char **argv) {
             fclose(trace_fp);
         }
     }
+    if (perf_mode) {
+        emu_perf_report(emu, stderr);
+    }
+    emu_perf_free(emu);
     one_emu_destroy(emu);
     return exit_code;
 }
