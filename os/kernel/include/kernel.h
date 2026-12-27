@@ -69,8 +69,9 @@ void     fpu_init(void);
 uint64_t fpu_max_vl_bits(void);
 
 /* GPU & input drivers (gpu_input.c) */
-int gpu_input_init(void);
-int gpu_desktop_ready(void);
+int  gpu_input_init(void);
+int  gpu_desktop_ready(void);
+void gpu_desktop_loop(void);
 
 /* Entry */
 void kmain(void);

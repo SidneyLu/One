@@ -1,6 +1,6 @@
 #include "kernel.h"
 
-/* os-14 / desktop: real virtio-gpu 2D controlq driver + 1024x768 desktop renderer. */
+/* os-14 / desktop: real virtio-gpu 2D + virtio-input (keyboard & tablet) interactive desktop. */
 #define VIRTIO_MMIO_BASE  0x0A000000UL
 #define VIRTIO_MMIO_STEP  0x200UL
 #define VIRTIO_MMIO_SLOTS 32
@@ -35,17 +35,26 @@
 #define VDESC_F_WRITE 2U
 
 #define GPU_QSIZE 16U
+#define IN_QSIZE  16U
 #define FB_W 1024U
 #define FB_H 768U
 #define FB_BYTES (FB_W * FB_H * 4U)
 
 /* VIRTIO 1.2 §5.7 control commands */
+#define VIRTIO_GPU_CMD_RESOURCE_CREATE_2D      0x0101U
 #define VIRTIO_GPU_CMD_SET_SCANOUT             0x0103U
 #define VIRTIO_GPU_CMD_RESOURCE_FLUSH          0x0104U
 #define VIRTIO_GPU_CMD_TRANSFER_TO_HOST_2D     0x0105U
 #define VIRTIO_GPU_CMD_RESOURCE_ATTACH_BACKING 0x0106U
-#define VIRTIO_GPU_CMD_RESOURCE_CREATE_2D      0x0101U
 #define VIRTIO_GPU_FORMAT_B8G8R8A8_UNORM       1U
+
+/* Linux evdev constants */
+#define EV_SYN   0U
+#define EV_KEY   1U
+#define EV_ABS   3U
+#define ABS_X    0U
+#define ABS_Y    1U
+#define BTN_LEFT 0x110U
 
 typedef struct {
     uint64_t addr;
@@ -86,45 +95,56 @@ typedef struct {
 
 typedef struct {
     gpu_ctrl_hdr_t hdr;
-    uint32_t resource_id;
-    uint32_t format;
-    uint32_t width;
-    uint32_t height;
+    uint32_t resource_id, format, width, height;
 } __attribute__((packed)) gpu_create_2d_t;
 
 typedef struct {
     gpu_ctrl_hdr_t hdr;
-    uint32_t resource_id;
-    uint32_t nr_entries;
+    uint32_t resource_id, nr_entries;
     uint64_t addr;
-    uint32_t length;
-    uint32_t padding;
+    uint32_t length, padding;
 } __attribute__((packed)) gpu_attach_backing_t;
 
 typedef struct {
     gpu_ctrl_hdr_t hdr;
     gpu_rect_t r;
-    uint32_t scanout_id;
-    uint32_t resource_id;
+    uint32_t scanout_id, resource_id;
 } __attribute__((packed)) gpu_set_scanout_t;
 
 typedef struct {
     gpu_ctrl_hdr_t hdr;
     gpu_rect_t r;
     uint64_t offset;
-    uint32_t resource_id;
-    uint32_t padding;
+    uint32_t resource_id, padding;
 } __attribute__((packed)) gpu_transfer_2d_t;
 
 typedef struct {
     gpu_ctrl_hdr_t hdr;
     gpu_rect_t r;
-    uint32_t resource_id;
-    uint32_t padding;
+    uint32_t resource_id, padding;
 } __attribute__((packed)) gpu_flush_t;
 
-/* Reserve 3 MiB static framebuffer (1024x768x4) in BSS so it is always contiguous & aligned. */
+typedef struct {
+    uint16_t type;
+    uint16_t code;
+    int32_t  value;
+} __attribute__((packed)) virtio_input_ev_t;
+
+typedef struct {
+    volatile uint32_t *base;
+    vq_desc_t  *desc;
+    vq_avail_t *avail;
+    vq_used_t  *used;
+    virtio_input_ev_t *evs;
+    uint16_t last_used;
+    int active;
+} vinput_dev_t;
+
 static uint32_t fb_pixels[FB_W * FB_H] __attribute__((aligned(4096)));
+/* Off-screen cached Mandelbrot so dragging the window is buttery fast! */
+#define FRAC_W 520
+#define FRAC_H 368
+static uint32_t frac_buf[FRAC_W * FRAC_H];
 
 static volatile uint32_t *gpu_base = NULL;
 static vq_desc_t  *gvq_desc = NULL;
@@ -133,10 +153,28 @@ static vq_used_t  *gvq_used = NULL;
 static uint8_t    *gcmd_buf = NULL;
 static gpu_ctrl_hdr_t *gresp_buf = NULL;
 static uint16_t glast_used = 0;
+
+static vinput_dev_t in_devs[2];
 static int desktop_ready = 0;
 
-static inline uint32_t gr(uint32_t off) { return gpu_base[off / 4]; }
-static inline void gw(uint32_t off, uint32_t v) { gpu_base[off / 4] = v; }
+/* Interactive desktop state */
+static int cur_x = 512, cur_y = 384;
+static int prev_cur_x = -1, prev_cur_y = -1;
+static uint32_t cur_under[16 * 16];
+static int mouse_down = 0;
+static int dragging = 0; /* 0 = none, 1 = fractal, 2 = terminal */
+static int drag_ox = 0, drag_oy = 0;
+
+static int frac_x = 140, frac_y = 70, frac_visible = 1;
+static int term_x = 600, term_y = 320;
+static int menu_open = 0;
+
+static char term_line[28];
+static int  term_len = 0;
+static char term_reply[28];
+
+static inline uint32_t vr(volatile uint32_t *b, uint32_t off) { return b[off / 4]; }
+static inline void vw(volatile uint32_t *b, uint32_t off, uint32_t v) { b[off / 4] = v; }
 static inline void dsb_sy(void) { __asm__ volatile("dsb sy" ::: "memory"); }
 
 static int gpu_send_cmd(const void *cmd, uint32_t cmd_len) {
@@ -159,18 +197,39 @@ static int gpu_send_cmd(const void *cmd, uint32_t cmd_len) {
     dsb_sy();
     gvq_avail->idx++;
     dsb_sy();
-    gw(VREG_QUEUE_NOTIFY, 0);
+    vw(gpu_base, VREG_QUEUE_NOTIFY, 0);
 
     for (uint32_t spin = 0; spin < 20000000U; spin++) {
         dsb_sy();
         if (gvq_used->idx != glast_used) {
             glast_used = gvq_used->idx;
-            uint32_t isr = gr(VREG_IRQ_STATUS);
-            if (isr) gw(VREG_IRQ_ACK, isr);
+            uint32_t isr = vr(gpu_base, VREG_IRQ_STATUS);
+            if (isr) vw(gpu_base, VREG_IRQ_ACK, isr);
             return 0;
         }
     }
     return -1;
+}
+
+static void gpu_flush_rect(int x, int y, int w, int h) {
+    if (x < 0) { w += x; x = 0; }
+    if (y < 0) { h += y; y = 0; }
+    if (x + w > (int)FB_W) w = (int)FB_W - x;
+    if (y + h > (int)FB_H) h = (int)FB_H - y;
+    if (w <= 0 || h <= 0) return;
+
+    uint64_t offset = ((uint64_t)(uint32_t)y * FB_W + (uint64_t)(uint32_t)x) * 4ULL;
+    gpu_transfer_2d_t tr = {
+        { VIRTIO_GPU_CMD_TRANSFER_TO_HOST_2D, 0, 0, 0, 0, {0} },
+        { (uint32_t)x, (uint32_t)y, (uint32_t)w, (uint32_t)h }, offset, 1, 0
+    };
+    (void)gpu_send_cmd(&tr, sizeof(tr));
+
+    gpu_flush_t fl = {
+        { VIRTIO_GPU_CMD_RESOURCE_FLUSH, 0, 0, 0, 0, {0} },
+        { (uint32_t)x, (uint32_t)y, (uint32_t)w, (uint32_t)h }, 1, 0
+    };
+    (void)gpu_send_cmd(&fl, sizeof(fl));
 }
 
 static void fill_rect(int x, int y, int w, int h, uint32_t color) {
@@ -191,7 +250,6 @@ static void draw_border(int x, int y, int w, int h, uint32_t color) {
     fill_rect(x + w - 1, y, 1, h, color);
 }
 
-/* Minimal 5x7 integer bitmap font for crisp ASCII titles without FP. */
 static void draw_char_px(int x, int y, char c, uint32_t color, int scale) {
     static const uint8_t glyphs[26][7] = {
         {0x04,0x0A,0x11,0x1F,0x11,0x11,0x11}, /* A */
@@ -221,6 +279,14 @@ static void draw_char_px(int x, int y, char c, uint32_t color, int scale) {
         {0x11,0x11,0x0A,0x04,0x04,0x04,0x04}, /* Y */
         {0x1F,0x01,0x02,0x04,0x08,0x10,0x1F}  /* Z */
     };
+    if (c == '>') {
+        fill_rect(x, y + scale, scale, scale, color);
+        fill_rect(x + scale, y + 2 * scale, scale, scale, color);
+        fill_rect(x + 2 * scale, y + 3 * scale, scale, scale, color);
+        fill_rect(x + scale, y + 4 * scale, scale, scale, color);
+        fill_rect(x, y + 5 * scale, scale, scale, color);
+        return;
+    }
     if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
     if (c < 'A' || c > 'Z') return;
     const uint8_t *g = glyphs[c - 'A'];
@@ -241,12 +307,11 @@ static void draw_text(int x, int y, const char *s, uint32_t color, int scale) {
     }
 }
 
-/* Pure integer fixed-point Mandelbrot inside the desktop window (16.16 fixed point). */
-static void draw_mandelbrot(int ox, int oy, int w, int h) {
-    for (int py = 0; py < h; py++) {
-        int32_t y0 = (int32_t)(((int64_t)(py - h / 2) * 163840) / h);
-        for (int px = 0; px < w; px++) {
-            int32_t x0 = (int32_t)(((int64_t)(px - (w * 2) / 3) * 229376) / w);
+static void compute_mandelbrot(void) {
+    for (int py = 0; py < FRAC_H; py++) {
+        int32_t y0 = (int32_t)(((int64_t)(py - FRAC_H / 2) * 163840) / FRAC_H);
+        for (int px = 0; px < FRAC_W; px++) {
+            int32_t x0 = (int32_t)(((int64_t)(px - (FRAC_W * 2) / 3) * 229376) / FRAC_W);
             int32_t x = 0, y = 0;
             int it = 0;
             while (it < 48) {
@@ -265,13 +330,49 @@ static void draw_mandelbrot(int ox, int oy, int w, int h) {
                 uint32_t b = (uint32_t)(it * 14 + 120) & 0xFFU;
                 col = 0xFF000000U | (r << 16) | (g << 8) | b;
             }
-            fb_pixels[(uint32_t)(oy + py) * FB_W + (uint32_t)(ox + px)] = col;
+            frac_buf[py * FRAC_W + px] = col;
         }
     }
 }
 
+static void draw_cursor_restore(void) {
+    if (prev_cur_x < 0 || prev_cur_y < 0) return;
+    for (int dy = 0; dy < 16; dy++) {
+        int yy = prev_cur_y + dy;
+        if (yy < 0 || yy >= (int)FB_H) continue;
+        for (int dx = 0; dx < 16; dx++) {
+            int xx = prev_cur_x + dx;
+            if (xx < 0 || xx >= (int)FB_W) continue;
+            fb_pixels[(uint32_t)yy * FB_W + (uint32_t)xx] = cur_under[dy * 16 + dx];
+        }
+    }
+}
+
+static void draw_cursor_save_and_paint(void) {
+    static const uint16_t arrow[16] = {
+        0x8000, 0xC000, 0xE000, 0xF000, 0xF800, 0xFC00, 0xFE00, 0xFF00,
+        0xFF80, 0xFC00, 0xDC00, 0x8E00, 0x0E00, 0x0700, 0x0700, 0x0200
+    };
+    for (int dy = 0; dy < 16; dy++) {
+        int yy = cur_y + dy;
+        for (int dx = 0; dx < 16; dx++) {
+            int xx = cur_x + dx;
+            if (yy >= 0 && yy < (int)FB_H && xx >= 0 && xx < (int)FB_W) {
+                cur_under[dy * 16 + dx] = fb_pixels[(uint32_t)yy * FB_W + (uint32_t)xx];
+                if (arrow[dy] & (0x8000U >> dx)) {
+                    int edge = (dx == 0 || dx == 15 || dy == 0 || dy == 15 ||
+                                !(arrow[dy] & (0x8000U >> (dx - 1))) ||
+                                !(arrow[dy] & (0x8000U >> (dx + 1))));
+                    fb_pixels[(uint32_t)yy * FB_W + (uint32_t)xx] = edge ? 0xFF000000U : 0xFFFFFFFFU;
+                }
+            }
+        }
+    }
+    prev_cur_x = cur_x;
+    prev_cur_y = cur_y;
+}
+
 static void render_desktop(void) {
-    /* Smooth gradient wallpaper */
     for (uint32_t y = 0; y < FB_H; y++) {
         uint32_t r = 14U + (y * 20U) / FB_H;
         uint32_t g = 28U + (y * 44U) / FB_H;
@@ -294,55 +395,155 @@ static void render_desktop(void) {
     draw_border(28, 232, 56, 56, 0xFFD0A9F5U);
     draw_text(24, 296, "DEMO", 0xFFE8EAEDU, 2);
 
-    /* Main window 1: OneOS Fractal Demo */
-    int wx = 140, wy = 70, ww = 540, wh = 420;
-    fill_rect(wx + 6, wy + 6, ww, wh, 0xFF0D1522U); /* shadow */
-    fill_rect(wx, wy, ww, wh, 0xFF1E2430U);
-    fill_rect(wx, wy, ww, 32, 0xFF2C3E5AU);
-    draw_border(wx, wy, ww, wh, 0xFF6FA8DCU);
-    draw_text(wx + 12, wy + 9, "ONEOS FRACTAL", 0xFFFFFFFFU, 2);
-    fill_rect(wx + ww - 26, wy + 7, 18, 18, 0xFFE05252U);
-    draw_mandelbrot(wx + 10, wy + 42, ww - 20, wh - 52);
+    /* Window 1: Fractal Demo (draggable, closable via red [X]) */
+    if (frac_visible) {
+        int ww = FRAC_W + 20, wh = FRAC_H + 52;
+        fill_rect(frac_x + 6, frac_y + 6, ww, wh, 0xFF0D1522U);
+        fill_rect(frac_x, frac_y, ww, wh, 0xFF1E2430U);
+        fill_rect(frac_x, frac_y, ww, 32, 0xFF2C3E5AU);
+        draw_border(frac_x, frac_y, ww, wh, 0xFF6FA8DCU);
+        draw_text(frac_x + 12, frac_y + 9, "ONEOS FRACTAL", 0xFFFFFFFFU, 2);
+        fill_rect(frac_x + ww - 26, frac_y + 7, 18, 18, 0xFFE05252U);
+        for (int py = 0; py < FRAC_H; py++) {
+            int yy = frac_y + 42 + py;
+            if (yy < 0 || yy >= (int)FB_H) continue;
+            for (int px = 0; px < FRAC_W; px++) {
+                int xx = frac_x + 10 + px;
+                if (xx < 0 || xx >= (int)FB_W) continue;
+                fb_pixels[(uint32_t)yy * FB_W + (uint32_t)xx] = frac_buf[py * FRAC_W + px];
+            }
+        }
+    }
 
-    /* Window 2: Terminal */
-    int tx = 600, ty = 320, tw = 380, th = 280;
-    fill_rect(tx + 6, ty + 6, tw, th, 0xFF0D1522U);
-    fill_rect(tx, ty, tw, th, 0xFF111418U);
-    fill_rect(tx, ty, tw, 30, 0xFF313946U);
-    draw_border(tx, ty, tw, th, 0xFF7B8794U);
-    draw_text(tx + 12, ty + 8, "TERMINAL", 0xFFFFFFFFU, 2);
-    draw_text(tx + 16, ty + 52, "ONEOS BOOTED", 0xFF7AE582U, 2);
-    draw_text(tx + 16, ty + 80, "MMU PAGING ON", 0xFF8AB4F8U, 2);
-    draw_text(tx + 16, ty + 108, "VIRTIO GPU OK", 0xFF8AB4F8U, 2);
-    draw_text(tx + 16, ty + 136, "DESKTOP READY", 0xFFFFD166U, 2);
-    fill_rect(tx + 16, ty + 168, 12, 20, 0xFF7AE582U); /* cursor */
+    /* Window 2: Interactive Terminal (draggable, live keyboard input) */
+    int tw = 380, th = 280;
+    fill_rect(term_x + 6, term_y + 6, tw, th, 0xFF0D1522U);
+    fill_rect(term_x, term_y, tw, th, 0xFF111418U);
+    fill_rect(term_x, term_y, tw, 30, 0xFF313946U);
+    draw_border(term_x, term_y, tw, th, 0xFF7B8794U);
+    draw_text(term_x + 12, term_y + 8, "TERMINAL", 0xFFFFFFFFU, 2);
+    draw_text(term_x + 16, term_y + 48, "ONEOS BOOTED", 0xFF7AE582U, 2);
+    draw_text(term_x + 16, term_y + 74, "TYPE ANY KEY", 0xFF8AB4F8U, 2);
+    draw_text(term_x + 16, term_y + 100, "DRAG TITLEBAR", 0xFF8AB4F8U, 2);
+    if (term_reply[0]) {
+        draw_text(term_x + 16, term_y + 140, term_reply, 0xFFFFD166U, 2);
+    }
+    draw_text(term_x + 16, term_y + 180, ">", 0xFF7AE582U, 2);
+    draw_text(term_x + 34, term_y + 180, term_line, 0xFFFFFFFFU, 2);
+    fill_rect(term_x + 34 + term_len * 12, term_y + 179, 10, 18, 0xFF7AE582U);
+
+    /* Start menu popup */
+    if (menu_open) {
+        fill_rect(10, (int)FB_H - 180, 190, 134, 0xFF1E293BU);
+        draw_border(10, (int)FB_H - 180, 190, 134, 0xFF60A5FAU);
+        draw_text(24, (int)FB_H - 164, "FRACTAL", 0xFFFFFFFFU, 2);
+        draw_text(24, (int)FB_H - 128, "TERMINAL", 0xFFFFFFFFU, 2);
+        draw_text(24, (int)FB_H - 92,  "CLOSE MENU", 0xFFCBD5E1U, 2);
+    }
 
     /* Bottom taskbar */
     fill_rect(0, (int)FB_H - 44, (int)FB_W, 44, 0xFF0F172AU);
     fill_rect(0, (int)FB_H - 44, (int)FB_W, 1, 0xFF334155U);
-    fill_rect(10, (int)FB_H - 36, 112, 28, 0xFF2563EBU);
+    fill_rect(10, (int)FB_H - 36, 112, 28, menu_open ? 0xFF1D4ED8U : 0xFF2563EBU);
     draw_text(22, (int)FB_H - 29, "ONEOS", 0xFFFFFFFFU, 2);
     draw_text((int)FB_W - 120, (int)FB_H - 29, "READY", 0xFFCBD5E1U, 2);
+
+    prev_cur_x = -1;
+    draw_cursor_save_and_paint();
+}
+
+static char evdev_to_ascii(uint16_t code) {
+    switch (code) {
+    case 16: return 'Q'; case 17: return 'W'; case 18: return 'E'; case 19: return 'R';
+    case 20: return 'T'; case 21: return 'Y'; case 22: return 'U'; case 23: return 'I';
+    case 24: return 'O'; case 25: return 'P';
+    case 30: return 'A'; case 31: return 'S'; case 32: return 'D'; case 33: return 'F';
+    case 34: return 'G'; case 35: return 'H'; case 36: return 'J'; case 37: return 'K';
+    case 38: return 'L';
+    case 44: return 'Z'; case 45: return 'X'; case 46: return 'C'; case 47: return 'V';
+    case 48: return 'B'; case 49: return 'N'; case 50: return 'M';
+    case 57: return ' ';
+    default: return 0;
+    }
+}
+
+static int str_eq(const char *a, const char *b) {
+    while (*a && *b) { if (*a != *b) return 0; a++; b++; }
+    return (*a == *b);
+}
+
+static void str_set(char *dst, const char *src, int cap) {
+    int i = 0;
+    while (src[i] && i + 1 < cap) { dst[i] = src[i]; i++; }
+    dst[i] = '\0';
+}
+
+static void init_input_dev(vinput_dev_t *d, volatile uint32_t *base) {
+    d->base = base;
+    d->active = 0;
+    vw(base, VREG_STATUS, 0);
+    vw(base, VREG_STATUS, 1 | 2);
+    vw(base, VREG_DEV_FEAT_SEL, 1); (void)vr(base, VREG_DEV_FEAT);
+    vw(base, VREG_DRV_FEAT_SEL, 1); vw(base, VREG_DRV_FEAT, 1);
+    vw(base, VREG_DRV_FEAT_SEL, 0); vw(base, VREG_DRV_FEAT, 0);
+    vw(base, VREG_STATUS, 1 | 2 | 8);
+
+    uint8_t *page = (uint8_t *)pmm_alloc();
+    if (!page) return;
+    d->desc  = (vq_desc_t *)(page + 0);
+    d->avail = (vq_avail_t *)(page + 512);
+    d->used  = (vq_used_t *)(page + 1024);
+    d->evs   = (virtio_input_ev_t *)(page + 2048);
+    d->last_used = 0;
+
+    vw(base, VREG_QUEUE_SEL, 0);
+    if (vr(base, VREG_QUEUE_MAX) < IN_QSIZE) return;
+    vw(base, VREG_QUEUE_NUM, IN_QSIZE);
+    uint64_t pa = (uint64_t)(uintptr_t)d->desc;
+    vw(base, VREG_DESC_LO, (uint32_t)pa); vw(base, VREG_DESC_HI, (uint32_t)(pa >> 32));
+    pa = (uint64_t)(uintptr_t)d->avail;
+    vw(base, VREG_AVAIL_LO, (uint32_t)pa); vw(base, VREG_AVAIL_HI, (uint32_t)(pa >> 32));
+    pa = (uint64_t)(uintptr_t)d->used;
+    vw(base, VREG_USED_LO, (uint32_t)pa); vw(base, VREG_USED_HI, (uint32_t)(pa >> 32));
+
+    for (uint16_t i = 0; i < IN_QSIZE; i++) {
+        d->desc[i].addr  = (uint64_t)(uintptr_t)&d->evs[i];
+        d->desc[i].len   = sizeof(virtio_input_ev_t);
+        d->desc[i].flags = VDESC_F_WRITE;
+        d->desc[i].next  = 0;
+        d->avail->ring[i] = i;
+    }
+    dsb_sy();
+    d->avail->idx = IN_QSIZE;
+    vw(base, VREG_QUEUE_READY, 1);
+    vw(base, VREG_STATUS, 1 | 2 | 8 | 4);
+    dsb_sy();
+    vw(base, VREG_QUEUE_NOTIFY, 0);
+    d->active = 1;
 }
 
 int gpu_input_init(void) {
     gpu_base = NULL;
-    int input_found = 0;
+    in_devs[0].active = 0;
+    in_devs[1].active = 0;
+    int nin = 0;
+
     for (int i = 0; i < VIRTIO_MMIO_SLOTS; i++) {
         volatile uint32_t *b = (volatile uint32_t *)(VIRTIO_MMIO_BASE + (uint64_t)i * VIRTIO_MMIO_STEP);
         if (b[VREG_MAGIC / 4] != VIRTIO_MAGIC_VAL || b[VREG_VERSION / 4] != 2U) continue;
         if (b[VREG_DEVICE_ID / 4] == VIRTIO_DEV_GPU && !gpu_base) gpu_base = b;
-        if (b[VREG_DEVICE_ID / 4] == VIRTIO_DEV_INPUT) input_found++;
+        if (b[VREG_DEVICE_ID / 4] == VIRTIO_DEV_INPUT && nin < 2) {
+            init_input_dev(&in_devs[nin++], b);
+        }
     }
     if (!gpu_base) return -1;
 
-    /* Negotiate virtio-gpu v2 */
-    gw(VREG_STATUS, 0);
-    gw(VREG_STATUS, 1 | 2); /* ACKNOWLEDGE | DRIVER */
-    gw(VREG_DEV_FEAT_SEL, 1); (void)gr(VREG_DEV_FEAT);
-    gw(VREG_DRV_FEAT_SEL, 1); gw(VREG_DRV_FEAT, 1); /* VIRTIO_F_VERSION_1 */
-    gw(VREG_DRV_FEAT_SEL, 0); gw(VREG_DRV_FEAT, 0);
-    gw(VREG_STATUS, 1 | 2 | 8); /* + FEATURES_OK */
+    vw(gpu_base, VREG_STATUS, 0);
+    vw(gpu_base, VREG_STATUS, 1 | 2);
+    vw(gpu_base, VREG_DEV_FEAT_SEL, 1); (void)vr(gpu_base, VREG_DEV_FEAT);
+    vw(gpu_base, VREG_DRV_FEAT_SEL, 1); vw(gpu_base, VREG_DRV_FEAT, 1);
+    vw(gpu_base, VREG_DRV_FEAT_SEL, 0); vw(gpu_base, VREG_DRV_FEAT, 0);
+    vw(gpu_base, VREG_STATUS, 1 | 2 | 8);
 
     uint8_t *page = (uint8_t *)pmm_alloc();
     if (!page) return -1;
@@ -353,18 +554,21 @@ int gpu_input_init(void) {
     gresp_buf = (gpu_ctrl_hdr_t *)(page + 2560);
     glast_used = 0;
 
-    gw(VREG_QUEUE_SEL, 0);
-    if (gr(VREG_QUEUE_MAX) < GPU_QSIZE) return -1;
-    gw(VREG_QUEUE_NUM, GPU_QSIZE);
+    vw(gpu_base, VREG_QUEUE_SEL, 0);
+    if (vr(gpu_base, VREG_QUEUE_MAX) < GPU_QSIZE) return -1;
+    vw(gpu_base, VREG_QUEUE_NUM, GPU_QSIZE);
     uint64_t pa = (uint64_t)(uintptr_t)gvq_desc;
-    gw(VREG_DESC_LO, (uint32_t)pa); gw(VREG_DESC_HI, (uint32_t)(pa >> 32));
+    vw(gpu_base, VREG_DESC_LO, (uint32_t)pa); vw(gpu_base, VREG_DESC_HI, (uint32_t)(pa >> 32));
     pa = (uint64_t)(uintptr_t)gvq_avail;
-    gw(VREG_AVAIL_LO, (uint32_t)pa); gw(VREG_AVAIL_HI, (uint32_t)(pa >> 32));
+    vw(gpu_base, VREG_AVAIL_LO, (uint32_t)pa); vw(gpu_base, VREG_AVAIL_HI, (uint32_t)(pa >> 32));
     pa = (uint64_t)(uintptr_t)gvq_used;
-    gw(VREG_USED_LO, (uint32_t)pa); gw(VREG_USED_HI, (uint32_t)(pa >> 32));
-    gw(VREG_QUEUE_READY, 1);
-    gw(VREG_STATUS, 1 | 2 | 8 | 4); /* + DRIVER_OK */
+    vw(gpu_base, VREG_USED_LO, (uint32_t)pa); vw(gpu_base, VREG_USED_HI, (uint32_t)(pa >> 32));
+    vw(gpu_base, VREG_QUEUE_READY, 1);
+    vw(gpu_base, VREG_STATUS, 1 | 2 | 8 | 4);
 
+    str_set(term_line, "", sizeof(term_line));
+    str_set(term_reply, "", sizeof(term_reply));
+    compute_mandelbrot();
     render_desktop();
 
     gpu_create_2d_t c2d = { { VIRTIO_GPU_CMD_RESOURCE_CREATE_2D, 0, 0, 0, 0, {0} },
@@ -379,20 +583,136 @@ int gpu_input_init(void) {
                              { 0, 0, FB_W, FB_H }, 0, 1 };
     (void)gpu_send_cmd(&so, sizeof(so));
 
-    gpu_transfer_2d_t tr = { { VIRTIO_GPU_CMD_TRANSFER_TO_HOST_2D, 0, 0, 0, 0, {0} },
-                             { 0, 0, FB_W, FB_H }, 0, 1, 0 };
-    (void)gpu_send_cmd(&tr, sizeof(tr));
-
-    gpu_flush_t fl = { { VIRTIO_GPU_CMD_RESOURCE_FLUSH, 0, 0, 0, 0, {0} },
-                       { 0, 0, FB_W, FB_H }, 1, 0 };
-    (void)gpu_send_cmd(&fl, sizeof(fl));
+    gpu_flush_rect(0, 0, (int)FB_W, (int)FB_H);
 
     desktop_ready = 1;
     kprintf("[gui] framebuffer %ux%u\n", FB_W, FB_H);
-    if (input_found >= 2) {
+    if (nin >= 2) {
         kprintf("[gui] input keyboard tablet\n");
     }
     return 0;
+}
+
+static void handle_event(const virtio_input_ev_t *ev, int *dirty_full, int *dirty_cursor) {
+    if (ev->type == EV_ABS) {
+        if (ev->code == ABS_X) {
+            cur_x = (int)(((uint32_t)ev->value * (FB_W - 1U)) / 32767U);
+            *dirty_cursor = 1;
+        } else if (ev->code == ABS_Y) {
+            cur_y = (int)(((uint32_t)ev->value * (FB_H - 1U)) / 32767U);
+            *dirty_cursor = 1;
+        }
+        if (mouse_down && dragging == 1) {
+            frac_x = cur_x - drag_ox;
+            frac_y = cur_y - drag_oy;
+            *dirty_full = 1;
+        } else if (mouse_down && dragging == 2) {
+            term_x = cur_x - drag_ox;
+            term_y = cur_y - drag_oy;
+            *dirty_full = 1;
+        }
+    } else if (ev->type == EV_KEY && ev->code == BTN_LEFT) {
+        if (ev->value == 1) {
+            mouse_down = 1;
+            int ww = FRAC_W + 20;
+            /* Start button */
+            if (cur_x >= 10 && cur_x <= 122 && cur_y >= (int)FB_H - 36 && cur_y <= (int)FB_H - 8) {
+                menu_open = !menu_open;
+                *dirty_full = 1;
+            } else if (menu_open && cur_x >= 10 && cur_x <= 200 && cur_y >= (int)FB_H - 180 && cur_y <= (int)FB_H - 46) {
+                if (cur_y < (int)FB_H - 140) frac_visible = 1;
+                menu_open = 0;
+                *dirty_full = 1;
+            } else if (frac_visible && cur_x >= frac_x + ww - 26 && cur_x <= frac_x + ww - 8 &&
+                       cur_y >= frac_y + 7 && cur_y <= frac_y + 25) {
+                frac_visible = 0;
+                *dirty_full = 1;
+            } else if (frac_visible && cur_x >= frac_x && cur_x <= frac_x + ww &&
+                       cur_y >= frac_y && cur_y <= frac_y + 32) {
+                dragging = 1; drag_ox = cur_x - frac_x; drag_oy = cur_y - frac_y;
+            } else if (cur_x >= term_x && cur_x <= term_x + 380 &&
+                       cur_y >= term_y && cur_y <= term_y + 30) {
+                dragging = 2; drag_ox = cur_x - term_x; drag_oy = cur_y - term_y;
+            } else if (cur_x >= 28 && cur_x <= 84 && cur_y >= 232 && cur_y <= 288) {
+                frac_visible = 1;
+                *dirty_full = 1;
+            } else if (menu_open) {
+                menu_open = 0;
+                *dirty_full = 1;
+            }
+        } else {
+            mouse_down = 0;
+            dragging = 0;
+        }
+    } else if (ev->type == EV_KEY && ev->value == 1) {
+        if (ev->code == 14) { /* KEY_BACKSPACE */
+            if (term_len > 0) term_line[--term_len] = '\0';
+            *dirty_full = 1;
+        } else if (ev->code == 28) { /* KEY_ENTER */
+            if (str_eq(term_line, "CLEAR")) {
+                str_set(term_reply, "", sizeof(term_reply));
+            } else if (str_eq(term_line, "HELP")) {
+                str_set(term_reply, "CLEAR DEMO HELP", sizeof(term_reply));
+            } else if (str_eq(term_line, "DEMO")) {
+                frac_visible = 1;
+                str_set(term_reply, "FRACTAL OPENED", sizeof(term_reply));
+            } else if (term_len > 0) {
+                str_set(term_reply, term_line, sizeof(term_reply));
+            }
+            term_len = 0; term_line[0] = '\0';
+            *dirty_full = 1;
+        } else {
+            char ch = evdev_to_ascii(ev->code);
+            if (ch && term_len < 24) {
+                term_line[term_len++] = ch;
+                term_line[term_len] = '\0';
+                *dirty_full = 1;
+            }
+        }
+    }
+}
+
+void gpu_desktop_loop(void) {
+    kprintf("[gui] desktop interactive (keyboard & mouse ready)\n");
+    for (;;) {
+        int dirty_full = 0;
+        int dirty_cursor = 0;
+        int old_cx = prev_cur_x, old_cy = prev_cur_y;
+
+        for (int i = 0; i < 2; i++) {
+            vinput_dev_t *d = &in_devs[i];
+            if (!d->active) continue;
+            dsb_sy();
+            int notified = 0;
+            while (d->used->idx != d->last_used) {
+                uint16_t u = d->used->ring[d->last_used % IN_QSIZE].id;
+                d->last_used++;
+                handle_event(&d->evs[u], &dirty_full, &dirty_cursor);
+                d->avail->ring[d->avail->idx % IN_QSIZE] = u;
+                dsb_sy();
+                d->avail->idx++;
+                notified = 1;
+            }
+            if (notified) {
+                uint32_t isr = vr(d->base, VREG_IRQ_STATUS);
+                if (isr) vw(d->base, VREG_IRQ_ACK, isr);
+                dsb_sy();
+                vw(d->base, VREG_QUEUE_NOTIFY, 0);
+            }
+        }
+
+        if (dirty_full) {
+            render_desktop();
+            gpu_flush_rect(0, 0, (int)FB_W, (int)FB_H);
+        } else if (dirty_cursor) {
+            draw_cursor_restore();
+            draw_cursor_save_and_paint();
+            if (old_cx >= 0) gpu_flush_rect(old_cx, old_cy, 16, 16);
+            gpu_flush_rect(cur_x, cur_y, 16, 16);
+        } else {
+            for (volatile int d = 0; d < 20000; d++) { }
+        }
+    }
 }
 
 int gpu_desktop_ready(void) {
