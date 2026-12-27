@@ -171,6 +171,9 @@ static int files_x = 200, files_y = 180, files_visible = 0;
 static int menu_open = 0;
 static char files_buf[128];
 static char files_preview[48];
+static char files_active[16];
+static int  files_edit_mode = 0;
+static int  files_edit_len = 0;
 
 static char term_line[28];
 static int  term_len = 0;
@@ -418,20 +421,42 @@ static void render_desktop(void) {
         }
     }
 
-    /* Window 2: File Manager (live OneFS directory listing, draggable, closable) */
+    /* Window 2: File Manager (live OneFS NEW / EDIT / SAVE / DEL) */
     if (files_visible) {
-        int fw = 360, fh = 240;
+        int fw = 380, fh = 260;
         fill_rect(files_x + 6, files_y + 6, fw, fh, 0xFF0D1522U);
         fill_rect(files_x, files_y, fw, fh, 0xFF1B222CU);
         fill_rect(files_x, files_y, fw, 30, 0xFF2D6A4FU);
         draw_border(files_x, files_y, fw, fh, 0xFF95D5B2U);
-        draw_text(files_x + 12, files_y + 8, "FILES", 0xFFFFFFFFU, 2);
+        draw_text(files_x + 12, files_y + 8, files_edit_mode ? "FILES EDIT" : "FILES", 0xFFFFFFFFU, 2);
         fill_rect(files_x + fw - 26, files_y + 6, 18, 18, 0xFFE05252U);
-        draw_text(files_x + 16, files_y + 48, "ONEFS ROOT", 0xFF95D5B2U, 2);
-        draw_text(files_x + 16, files_y + 82, files_buf[0] ? files_buf : "EMPTY DISK", 0xFFFFFFFFU, 2);
-        fill_rect(files_x + 12, files_y + fh - 44, fw - 24, 30, 0xFF11161DU);
-        draw_text(files_x + 18, files_y + fh - 36,
-                  files_preview[0] ? files_preview : "CLICK REFRESH", 0xFFFFD166U, 2);
+
+        /* Toolbar buttons: NEW | EDIT | SAVE | DEL */
+        fill_rect(files_x + 12,  files_y + 38, 72, 26, 0xFF2563EBU);
+        draw_text(files_x + 28,  files_y + 44, "NEW", 0xFFFFFFFFU, 2);
+        fill_rect(files_x + 92,  files_y + 38, 78, 26, files_edit_mode ? 0xFFD97706U : 0xFF475569U);
+        draw_text(files_x + 106, files_y + 44, "EDIT", 0xFFFFFFFFU, 2);
+        fill_rect(files_x + 178, files_y + 38, 78, 26, 0xFF15803DU);
+        draw_text(files_x + 192, files_y + 44, "SAVE", 0xFFFFFFFFU, 2);
+        fill_rect(files_x + 264, files_y + 38, 72, 26, 0xFFB91C1CU);
+        draw_text(files_x + 280, files_y + 44, "DEL", 0xFFFFFFFFU, 2);
+
+        draw_text(files_x + 14, files_y + 76, "ROOT:", 0xFF95D5B2U, 2);
+        draw_text(files_x + 86, files_y + 76, files_buf[0] ? files_buf : "EMPTY", 0xFFFFFFFFU, 2);
+        draw_text(files_x + 14, files_y + 108, "FILE:", 0xFF8AB4F8U, 2);
+        draw_text(files_x + 86, files_y + 108, files_active[0] ? files_active : "README", 0xFFFFD166U, 2);
+
+        /* Editable file content box */
+        fill_rect(files_x + 12, files_y + 140, fw - 24, 62, 0xFF0F141AU);
+        draw_border(files_x + 12, files_y + 140, fw - 24, 62,
+                    files_edit_mode ? 0xFFFBBF24U : 0xFF475569U);
+        draw_text(files_x + 20, files_y + 158,
+                  files_preview[0] ? files_preview : "EMPTY", 0xFFFFFFFFU, 2);
+        if (files_edit_mode) {
+            fill_rect(files_x + 20 + files_edit_len * 12, files_y + 156, 10, 18, 0xFFFBBF24U);
+        }
+        draw_text(files_x + 14, files_y + fh - 34,
+                  files_edit_mode ? "TYPE THEN SAVE" : "CLICK EDIT", 0xFF94A3B8U, 2);
     }
 
     /* Window 3: Interactive Terminal (draggable, closable, live keyboard input) */
@@ -597,6 +622,9 @@ int gpu_input_init(void) {
     str_set(term_reply, "", sizeof(term_reply));
     str_set(files_buf, "", sizeof(files_buf));
     str_set(files_preview, "", sizeof(files_preview));
+    str_set(files_active, "README", sizeof(files_active));
+    files_edit_mode = 0;
+    files_edit_len = 0;
     compute_mandelbrot();
     render_desktop();
 
@@ -667,24 +695,68 @@ static void handle_event(const virtio_input_ev_t *ev, int *dirty_full, int *dirt
                        cur_y >= term_y + 6 && cur_y <= term_y + 24) {
                 term_visible = 0;
                 *dirty_full = 1;
-            } else if (files_visible && cur_x >= files_x + 334 && cur_x <= files_x + 352 &&
+            } else if (files_visible && cur_x >= files_x + 354 && cur_x <= files_x + 372 &&
                        cur_y >= files_y + 6 && cur_y <= files_y + 24) {
                 files_visible = 0;
+                files_edit_mode = 0;
                 *dirty_full = 1;
             } else if (frac_visible && cur_x >= frac_x + ww - 26 && cur_x <= frac_x + ww - 8 &&
                        cur_y >= frac_y + 7 && cur_y <= frac_y + 25) {
                 frac_visible = 0;
                 *dirty_full = 1;
+            /* FILES toolbar buttons: NEW | EDIT | SAVE | DEL */
+            } else if (files_visible && cur_y >= files_y + 38 && cur_y <= files_y + 64) {
+                if (cur_x >= files_x + 12 && cur_x <= files_x + 84) {
+                    (void)fs_write_file("NOTE", "HELLO", 5);
+                    str_set(files_active, "NOTE", sizeof(files_active));
+                    str_set(files_preview, "HELLO", sizeof(files_preview));
+                    files_edit_len = 5;
+                    (void)fs_list_dir(files_buf, sizeof(files_buf));
+                    *dirty_full = 1;
+                } else if (cur_x >= files_x + 92 && cur_x <= files_x + 170) {
+                    files_edit_mode = !files_edit_mode;
+                    int fl = 0;
+                    while (files_preview[fl]) fl++;
+                    files_edit_len = fl;
+                    *dirty_full = 1;
+                } else if (cur_x >= files_x + 178 && cur_x <= files_x + 256) {
+                    size_t sl = 0;
+                    while (files_preview[sl]) sl++;
+                    (void)fs_write_file(files_active, files_preview, sl);
+                    files_edit_mode = 0;
+                    (void)fs_list_dir(files_buf, sizeof(files_buf));
+                    *dirty_full = 1;
+                } else if (cur_x >= files_x + 264 && cur_x <= files_x + 336) {
+                    if (!str_eq(files_active, "README")) {
+                        (void)fs_delete_file(files_active);
+                        str_set(files_active, "README", sizeof(files_active));
+                        (void)fs_read_file("README", files_preview, sizeof(files_preview));
+                        (void)fs_list_dir(files_buf, sizeof(files_buf));
+                    }
+                    files_edit_mode = 0;
+                    *dirty_full = 1;
+                }
             /* Titlebar dragging */
             } else if (term_visible && cur_x >= term_x && cur_x <= term_x + 380 &&
                        cur_y >= term_y && cur_y <= term_y + 30) {
                 dragging = 2; drag_ox = cur_x - term_x; drag_oy = cur_y - term_y;
-            } else if (files_visible && cur_x >= files_x && cur_x <= files_x + 360 &&
+            } else if (files_visible && cur_x >= files_x && cur_x <= files_x + 380 &&
                        cur_y >= files_y && cur_y <= files_y + 30) {
                 dragging = 3; drag_ox = cur_x - files_x; drag_oy = cur_y - files_y;
             } else if (frac_visible && cur_x >= frac_x && cur_x <= frac_x + ww &&
                        cur_y >= frac_y && cur_y <= frac_y + 32) {
                 dragging = 1; drag_ox = cur_x - frac_x; drag_oy = cur_y - frac_y;
+            /* Clicking the FILE: row in FILES toggles README <-> NOTE */
+            } else if (files_visible && cur_y >= files_y + 102 && cur_y <= files_y + 128 &&
+                       cur_x >= files_x + 12 && cur_x <= files_x + 360) {
+                if (str_eq(files_active, "README")) str_set(files_active, "NOTE", sizeof(files_active));
+                else str_set(files_active, "README", sizeof(files_active));
+                if (fs_read_file(files_active, files_preview, sizeof(files_preview)) < 0) {
+                    str_set(files_preview, "", sizeof(files_preview));
+                }
+                int fl = 0; while (files_preview[fl]) fl++;
+                files_edit_len = fl;
+                *dirty_full = 1;
             /* Desktop icons: click to open each app! */
             } else if (cur_x >= 28 && cur_x <= 84 && cur_y >= 32 && cur_y <= 112) {
                 term_visible = 1;
@@ -708,7 +780,24 @@ static void handle_event(const virtio_input_ev_t *ev, int *dirty_full, int *dirt
             dragging = 0;
         }
     } else if (ev->type == EV_KEY && ev->value == 1) {
-        if (ev->code == 14) { /* KEY_BACKSPACE */
+        if (files_visible && files_edit_mode) {
+            if (ev->code == 14) { /* KEY_BACKSPACE */
+                if (files_edit_len > 0) files_preview[--files_edit_len] = '\0';
+                *dirty_full = 1;
+            } else if (ev->code == 28) { /* KEY_ENTER -> SAVE */
+                (void)fs_write_file(files_active, files_preview, (size_t)files_edit_len);
+                files_edit_mode = 0;
+                (void)fs_list_dir(files_buf, sizeof(files_buf));
+                *dirty_full = 1;
+            } else {
+                char ch = evdev_to_ascii(ev->code);
+                if (ch && files_edit_len < 24) {
+                    files_preview[files_edit_len++] = ch;
+                    files_preview[files_edit_len] = '\0';
+                    *dirty_full = 1;
+                }
+            }
+        } else if (ev->code == 14) { /* KEY_BACKSPACE */
             if (term_len > 0) term_line[--term_len] = '\0';
             *dirty_full = 1;
         } else if (ev->code == 28) { /* KEY_ENTER */
