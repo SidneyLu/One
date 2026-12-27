@@ -10,6 +10,7 @@ void kmain(void) {
     vm_init();
     fpu_init();
     (void)fs_init();
+    (void)gpu_input_init();
     proc_init();
     irq_enable();
     while (timer_get_ticks() < 3) {
