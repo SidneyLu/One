@@ -37,6 +37,9 @@ uint64_t one_ir_type_size(const one_ir_type_t *t) {
     case IR_TY_VOID: return 0;
     case IR_TY_PTR:  return 8;
     case IR_TY_INT:  return (t->bits + 7u) / 8u;
+    case IR_TY_FLOAT: return 4;
+    case IR_TY_DOUBLE: return 8;
+    case IR_TY_VEC: return t->array_len * one_ir_type_size(t->elem);
     case IR_TY_ARRAY: return t->array_len * one_ir_type_size(t->elem);
     }
     return 0;
@@ -48,6 +51,14 @@ static void fmt_type(const one_ir_type_t *t, char *buf, size_t n) {
     case IR_TY_VOID: snprintf(buf, n, "void"); break;
     case IR_TY_PTR:  snprintf(buf, n, "ptr"); break;
     case IR_TY_INT:  snprintf(buf, n, "i%u", t->bits); break;
+    case IR_TY_FLOAT: snprintf(buf, n, "float"); break;
+    case IR_TY_DOUBLE: snprintf(buf, n, "double"); break;
+    case IR_TY_VEC: {
+        char inner[32];
+        fmt_type(t->elem, inner, sizeof(inner));
+        snprintf(buf, n, "<%llu x %.20s>", (unsigned long long)t->array_len, inner);
+        break;
+    }
     case IR_TY_ARRAY: {
         char inner[32];
         fmt_type(t->elem, inner, sizeof(inner));
@@ -191,6 +202,8 @@ static one_ir_type_t *parse_type(parser_t *ps) {
     char w[64];
     if (!parse_word(ps, w, sizeof(w))) return NULL;
     if (strcmp(w, "void") == 0) return alloc_type(ps->m, IR_TY_VOID, 0, 0, NULL);
+    if (strcmp(w, "float") == 0) return alloc_type(ps->m, IR_TY_FLOAT, 32, 0, NULL);
+    if (strcmp(w, "double") == 0) return alloc_type(ps->m, IR_TY_DOUBLE, 64, 0, NULL);
     if (strcmp(w, "ptr") == 0) return alloc_type(ps->m, IR_TY_PTR, 64, 0, NULL);
     if (w[0] == 'i' && isdigit((unsigned char)w[1])) {
         unsigned bits = (unsigned)strtoul(w + 1, NULL, 10);

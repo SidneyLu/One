@@ -9,7 +9,10 @@ typedef enum {
     IR_TY_VOID = 0,
     IR_TY_INT,
     IR_TY_PTR,
-    IR_TY_ARRAY
+    IR_TY_ARRAY,
+    IR_TY_FLOAT,
+    IR_TY_DOUBLE,
+    IR_TY_VEC
 } one_ir_ty_kind_t;
 
 typedef struct one_ir_type {
