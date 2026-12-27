@@ -537,7 +537,11 @@ static int exec_branch_sys(one_emu_t *e, uint64_t pc, uint32_t insn, uint64_t *n
         return 0;
     }
 
-    /* Barriers (DMB, DSB, ISB) */
+    /* Barriers (DMB, DSB, ISB) and CLREX */
+    if ((insn & 0xFFFFF0FFu) == 0xD503305Fu) { /* CLREX */
+        e->excl_valid = 0;
+        return 0;
+    }
     if ((insn & 0xFFFFF01Fu) == 0xD503301Fu) {
         return 0;
     }
@@ -545,7 +549,242 @@ static int exec_branch_sys(one_emu_t *e, uint64_t pc, uint32_t insn, uint64_t *n
     return unimpl(pc, insn);
 }
 
+static int mem_read_sized(one_emu_t *e, uint64_t addr, unsigned size, uint64_t *out) {
+    switch (size) {
+    case 0: {
+        uint8_t v = 0;
+        if (emu_mem_read8(e, addr, &v) != ONE_EMU_OK) return -1;
+        *out = v;
+        return 0;
+    }
+    case 1: {
+        uint16_t v = 0;
+        if (emu_mem_read16(e, addr, &v) != ONE_EMU_OK) return -1;
+        *out = v;
+        return 0;
+    }
+    case 2: {
+        uint32_t v = 0;
+        if (emu_mem_read32(e, addr, &v) != ONE_EMU_OK) return -1;
+        *out = v;
+        return 0;
+    }
+    case 3:
+        return emu_mem_read64(e, addr, out);
+    default:
+        return -1;
+    }
+}
+
+static int mem_write_sized(one_emu_t *e, uint64_t addr, unsigned size, uint64_t val) {
+    switch (size) {
+    case 0: return emu_mem_write8(e, addr, (uint8_t)val);
+    case 1: return emu_mem_write16(e, addr, (uint16_t)val);
+    case 2: return emu_mem_write32(e, addr, (uint32_t)val);
+    case 3: return emu_mem_write64(e, addr, val);
+    default: return -1;
+    }
+}
+
+static int do_ldst_single(one_emu_t *e, uint64_t addr, unsigned size, unsigned opc, unsigned rt) {
+    if (opc == 0) { /* STR / STRB / STRH */
+        return mem_write_sized(e, addr, size, get_x(&e->st, rt));
+    }
+    if (opc == 1) { /* LDR / LDRB / LDRH */
+        uint64_t v = 0;
+        if (mem_read_sized(e, addr, size, &v) != 0) return -1;
+        set_x(&e->st, rt, v, size == 3);
+        return 0;
+    }
+    if (opc == 2 || opc == 3) { /* LDRS* / PRFM */
+        if (size == 2 && opc == 3) {
+            return 0; /* PRFM */
+        }
+        int sf = (opc == 2) ? 1 : 0;
+        uint64_t v = 0;
+        if (mem_read_sized(e, addr, size, &v) != 0) return -1;
+        if (size == 0) {
+            set_x(&e->st, rt, (uint64_t)(int64_t)(int8_t)v, sf);
+            return 0;
+        }
+        if (size == 1) {
+            set_x(&e->st, rt, (uint64_t)(int64_t)(int16_t)v, sf);
+            return 0;
+        }
+        if (size == 2 && opc == 2) {
+            set_x(&e->st, rt, (uint64_t)(int64_t)(int32_t)v, 1);
+            return 0;
+        }
+    }
+    return -1;
+}
+
 static int exec_load_store(one_emu_t *e, uint64_t pc, uint32_t insn) {
+    /* Load register (literal): [29:24]=011000 */
+    if ((insn & 0x3F000000u) == 0x18000000u) {
+        unsigned opc = (insn >> 30) & 0x3u;
+        int64_t imm = sext((insn >> 5) & 0x7FFFFu, 19) << 2;
+        unsigned rt = insn & 0x1Fu;
+        uint64_t addr = pc + (uint64_t)imm;
+        if (opc == 0) { /* LDR Wt */
+            uint32_t v = 0;
+            if (emu_mem_read32(e, addr, &v) != ONE_EMU_OK) return -1;
+            set_x(&e->st, rt, v, 0);
+            return 0;
+        }
+        if (opc == 1) { /* LDR Xt */
+            uint64_t v = 0;
+            if (emu_mem_read64(e, addr, &v) != ONE_EMU_OK) return -1;
+            set_x(&e->st, rt, v, 1);
+            return 0;
+        }
+        if (opc == 2) { /* LDRSW Xt */
+            uint32_t v = 0;
+            if (emu_mem_read32(e, addr, &v) != ONE_EMU_OK) return -1;
+            set_x(&e->st, rt, (uint64_t)(int64_t)(int32_t)v, 1);
+            return 0;
+        }
+        return 0; /* PRFM */
+    }
+
+    /* Load/store register pair: LDP/STP/LDPSW/LDNP/STNP, [29:25]=10100 */
+    if ((insn & 0x3A000000u) == 0x28000000u) {
+        unsigned opc = (insn >> 30) & 0x3u;
+        unsigned mode = (insn >> 23) & 0x3u;
+        int is_load = (int)((insn >> 22) & 0x1u);
+        unsigned rt2 = (insn >> 10) & 0x1Fu;
+        unsigned rn = (insn >> 5) & 0x1Fu;
+        unsigned rt = insn & 0x1Fu;
+        if (opc == 3 || (opc == 1 && !is_load)) {
+            return unimpl(pc, insn);
+        }
+        unsigned scale = (opc == 2) ? 3u : 2u;
+        int64_t imm = sext((insn >> 15) & 0x7Fu, 7) << scale;
+        uint64_t base = get_xn_sp(&e->st, rn);
+        uint64_t addr = (mode == 1) ? base : (base + (uint64_t)imm);
+        uint64_t step = 1ULL << scale;
+
+        if (is_load) {
+            uint64_t v1 = 0, v2 = 0;
+            if (mem_read_sized(e, addr, scale, &v1) != 0 ||
+                mem_read_sized(e, addr + step, scale, &v2) != 0) {
+                return -1;
+            }
+            if (opc == 1) { /* LDPSW */
+                set_x(&e->st, rt, (uint64_t)(int64_t)(int32_t)v1, 1);
+                set_x(&e->st, rt2, (uint64_t)(int64_t)(int32_t)v2, 1);
+            } else {
+                int sf = (opc == 2) ? 1 : 0;
+                set_x(&e->st, rt, v1, sf);
+                set_x(&e->st, rt2, v2, sf);
+            }
+        } else {
+            uint64_t v1 = get_x(&e->st, rt);
+            uint64_t v2 = get_x(&e->st, rt2);
+            if (mem_write_sized(e, addr, scale, v1) != 0 ||
+                mem_write_sized(e, addr + step, scale, v2) != 0) {
+                return -1;
+            }
+        }
+        if (mode == 1 || mode == 3) {
+            set_xd_sp(&e->st, rn, base + (uint64_t)imm, 1);
+        }
+        return 0;
+    }
+
+    /* Load/store exclusive, ordered, and CAS: [29:24]=001000 */
+    if ((insn & 0x3F000000u) == 0x08000000u) {
+        unsigned size = (insn >> 30) & 0x3u;
+        int o2 = (int)((insn >> 23) & 0x1u);
+        int is_load = (int)((insn >> 22) & 0x1u);
+        int o1 = (int)((insn >> 21) & 0x1u);
+        unsigned rs = (insn >> 16) & 0x1Fu;
+        unsigned rt2 = (insn >> 10) & 0x1Fu;
+        unsigned rn = (insn >> 5) & 0x1Fu;
+        unsigned rt = insn & 0x1Fu;
+        uint64_t addr = get_xn_sp(&e->st, rn);
+
+        if (!o2 && !o1) { /* LDXR/LDAXR/STXR/STLXR */
+            if (is_load) {
+                uint64_t v = 0;
+                if (mem_read_sized(e, addr, size, &v) != 0) return -1;
+                set_x(&e->st, rt, v, size == 3);
+                e->excl_valid = 1;
+                e->excl_addr = addr;
+                e->excl_size = size;
+                return 0;
+            } else {
+                int ok = (e->excl_valid && e->excl_addr == addr && e->excl_size == size);
+                e->excl_valid = 0;
+                if (ok) {
+                    if (mem_write_sized(e, addr, size, get_x(&e->st, rt)) != 0) return -1;
+                    set_x(&e->st, rs, 0, 0);
+                } else {
+                    set_x(&e->st, rs, 1, 0);
+                }
+                return 0;
+            }
+        }
+        if (!o2 && o1 && (size == 2 || size == 3)) { /* LDXP/LDAXP/STXP/STLXP */
+            uint64_t step = 1ULL << size;
+            if (is_load) {
+                uint64_t v1 = 0, v2 = 0;
+                if (mem_read_sized(e, addr, size, &v1) != 0 ||
+                    mem_read_sized(e, addr + step, size, &v2) != 0) return -1;
+                set_x(&e->st, rt, v1, size == 3);
+                set_x(&e->st, rt2, v2, size == 3);
+                e->excl_valid = 1;
+                e->excl_addr = addr;
+                e->excl_size = size + 1u;
+                return 0;
+            } else {
+                int ok = (e->excl_valid && e->excl_addr == addr && e->excl_size == size + 1u);
+                e->excl_valid = 0;
+                if (ok) {
+                    if (mem_write_sized(e, addr, size, get_x(&e->st, rt)) != 0 ||
+                        mem_write_sized(e, addr + step, size, get_x(&e->st, rt2)) != 0) return -1;
+                    set_x(&e->st, rs, 0, 0);
+                } else {
+                    set_x(&e->st, rs, 1, 0);
+                }
+                return 0;
+            }
+        }
+        if (o2 && !o1) { /* LDAR/LDLAR/STLR/STLLR */
+            if (is_load) {
+                uint64_t v = 0;
+                if (mem_read_sized(e, addr, size, &v) != 0) return -1;
+                set_x(&e->st, rt, v, size == 3);
+                return 0;
+            } else {
+                return mem_write_sized(e, addr, size, get_x(&e->st, rt));
+            }
+        }
+        if (o2 && o1) { /* CAS / CASA / CASL / CASAL */
+            uint64_t old = 0;
+            if (mem_read_sized(e, addr, size, &old) != 0) return -1;
+            uint64_t mask = (size == 3) ? ~0ULL : ((1ULL << (8u << size)) - 1ULL);
+            uint64_t cmp = get_x(&e->st, rs) & mask;
+            if (old == cmp) {
+                if (mem_write_sized(e, addr, size, get_x(&e->st, rt) & mask) != 0) return -1;
+            }
+            set_x(&e->st, rs, old, size == 3);
+            return 0;
+        }
+        return unimpl(pc, insn);
+    }
+
+    /* LDAPR (B/H/W/X): [29:10]=111000 101 11111 1100 00 */
+    if ((insn & 0x3FFFFC00u) == 0x38BFC000u) {
+        unsigned size = (insn >> 30) & 0x3u;
+        unsigned rn = (insn >> 5) & 0x1Fu;
+        unsigned rt = insn & 0x1Fu;
+        uint64_t v = 0;
+        if (mem_read_sized(e, get_xn_sp(&e->st, rn), size, &v) != 0) return -1;
+        set_x(&e->st, rt, v, size == 3);
+        return 0;
+    }
+
     /* Load/store register (unsigned immediate): [29:24]=111001 */
     if ((insn & 0x3B000000u) == 0x39000000u) {
         unsigned size = (insn >> 30) & 0x3u;
@@ -554,58 +793,76 @@ static int exec_load_store(one_emu_t *e, uint64_t pc, uint32_t insn) {
         unsigned rn = (insn >> 5) & 0x1Fu;
         unsigned rt = insn & 0x1Fu;
         uint64_t addr = get_xn_sp(&e->st, rn) + (imm12 << size);
+        if (do_ldst_single(e, addr, size, opc, rt) == 0) {
+            return 0;
+        }
+    }
 
-        if (opc == 0) { /* STR / STRB / STRH */
-            uint64_t val = get_x(&e->st, rt);
-            switch (size) {
-            case 0: return emu_mem_write8(e, addr, (uint8_t)val);
-            case 1: return emu_mem_write16(e, addr, (uint16_t)val);
-            case 2: return emu_mem_write32(e, addr, (uint32_t)val);
-            case 3: return emu_mem_write64(e, addr, val);
+    /* Load/store register (unscaled, pre/post-index, regoff, LSE atomic): [29:24]=111000 */
+    if ((insn & 0x3B000000u) == 0x38000000u) {
+        unsigned size = (insn >> 30) & 0x3u;
+        unsigned opc = (insn >> 22) & 0x3u;
+        unsigned rn = (insn >> 5) & 0x1Fu;
+        unsigned rt = insn & 0x1Fu;
+        uint64_t base = get_xn_sp(&e->st, rn);
+
+        if (((insn >> 21) & 0x1u) == 0) {
+            int64_t imm9 = sext((insn >> 12) & 0x1FFu, 9);
+            unsigned idx_mode = (insn >> 10) & 0x3u;
+            uint64_t addr = (idx_mode == 1) ? base : (base + (uint64_t)imm9);
+            if (do_ldst_single(e, addr, size, opc, rt) != 0) {
+                return unimpl(pc, insn);
             }
-        } else if (opc == 1) { /* LDR / LDRB / LDRH */
-            switch (size) {
-            case 0: {
-                uint8_t v = 0;
-                if (emu_mem_read8(e, addr, &v) != ONE_EMU_OK) return -1;
-                set_x(&e->st, rt, v, 0);
-                return 0;
+            if (idx_mode == 1 || idx_mode == 3) {
+                set_xd_sp(&e->st, rn, base + (uint64_t)imm9, 1);
             }
-            case 1: {
-                uint16_t v = 0;
-                if (emu_mem_read16(e, addr, &v) != ONE_EMU_OK) return -1;
-                set_x(&e->st, rt, v, 0);
-                return 0;
-            }
-            case 2: {
-                uint32_t v = 0;
-                if (emu_mem_read32(e, addr, &v) != ONE_EMU_OK) return -1;
-                set_x(&e->st, rt, v, 0);
-                return 0;
-            }
-            case 3: {
-                uint64_t v = 0;
-                if (emu_mem_read64(e, addr, &v) != ONE_EMU_OK) return -1;
-                set_x(&e->st, rt, v, 1);
-                return 0;
-            }
-            }
-        } else if (opc == 2 || opc == 3) { /* LDRS* */
-            int sf = (opc == 2) ? 1 : 0;
-            if (size == 0) {
-                uint8_t v = 0;
-                if (emu_mem_read8(e, addr, &v) != ONE_EMU_OK) return -1;
-                set_x(&e->st, rt, (uint64_t)(int64_t)(int8_t)v, sf);
-                return 0;
-            } else if (size == 1) {
-                uint16_t v = 0;
-                if (emu_mem_read16(e, addr, &v) != ONE_EMU_OK) return -1;
-                set_x(&e->st, rt, (uint64_t)(int64_t)(int16_t)v, sf);
-                return 0;
-            } else if (size == 2 && opc == 2) {
-                uint32_t v = 0;
-                if (emu_mem_read32(e, addr, &v) != ONE_EMU_OK) return -1;
-                set_x(&e->st, rt, (uint64_t)(int64_t)(int32_t)v, 1);
+            return 0;
+        } else {
+            unsigned low2 = (insn >> 10) & 0x3u;
+            if (low2 == 2) { /* Register offset */
+                unsigned rm = (insn >> 16) & 0x1Fu;
+                unsigned option = (insn >> 13) & 0x7u;
+                unsigned sbit = (insn >> 12) & 0x1u;
+                unsigned shift = sbit ? size : 0u;
+                uint64_t offset = extend_reg_val(get_x(&e->st, rm), option, shift, 1);
+                if (do_ldst_single(e, base + offset, size, opc, rt) == 0) {
+                    return 0;
+                }
+            } else if (low2 == 0) { /* LSE atomic memory operations */
+                unsigned rs = (insn >> 16) & 0x1Fu;
+                int o3 = (int)((insn >> 15) & 0x1u);
+                unsigned aopc = (insn >> 12) & 0x7u;
+                uint64_t old = 0;
+                if (mem_read_sized(e, base, size, &old) != 0) return -1;
+                unsigned bits = 8u << size;
+                uint64_t mask = (size == 3) ? ~0ULL : ((1ULL << bits) - 1ULL);
+                uint64_t val = get_x(&e->st, rs) & mask;
+                uint64_t res = 0;
+                if (o3 == 0) {
+                    int64_t sold = sext(old, (int)bits);
+                    int64_t sval = sext(val, (int)bits);
+                    switch (aopc) {
+                    case 0: res = old + val; break;                        /* LDADD */
+                    case 1: res = old & ~val; break;                       /* LDCLR */
+                    case 2: res = old ^ val; break;                        /* LDEOR */
+                    case 3: res = old | val; break;                        /* LDSET */
+                    case 4: res = (sold > sval) ? old : val; break;        /* LDSMAX */
+                    case 5: res = (sold < sval) ? old : val; break;        /* LDSMIN */
+                    case 6: res = (old > val) ? old : val; break;          /* LDUMAX */
+                    case 7: res = (old < val) ? old : val; break;          /* LDUMIN */
+                    }
+                } else if (aopc == 0) {                                    /* SWP */
+                    res = val;
+                } else {
+                    return unimpl(pc, insn);
+                }
+                if (mem_write_sized(e, base, size, res & mask) != 0) return -1;
+                /* Match QEMU 6.2 reference oracle: LDSMAXB/H and LDSMINB/H sign-extend
+                 * the returned old value to 32 bits (zero-extended to 64). */
+                uint64_t ret = (o3 == 0 && (aopc == 4 || aopc == 5) && size < 2)
+                                   ? (uint64_t)(uint32_t)sext(old, (int)bits)
+                                   : old;
+                set_x(&e->st, rt, ret, size == 3);
                 return 0;
             }
         }
@@ -1053,6 +1310,9 @@ void one_emu_reset(one_emu_t *e, uint64_t entry_pc) {
     e->exit_code = 0;
     e->error = 0;
     e->insn_count = 0;
+    e->excl_valid = 0;
+    e->excl_addr = 0;
+    e->excl_size = 0;
 }
 
 int one_emu_step(one_emu_t *e, uint64_t n) {

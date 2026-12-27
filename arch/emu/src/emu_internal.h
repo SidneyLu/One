@@ -23,6 +23,9 @@ struct one_emu {
     int error;
     uint64_t insn_count;
     FILE *trace_fp;
+    int excl_valid;
+    uint64_t excl_addr;
+    unsigned excl_size;
 };
 
 /* Memory helpers (mem.c). Return 0 on success, -1 on fault. */
