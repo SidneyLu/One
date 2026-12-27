@@ -120,6 +120,16 @@ static void emit_func(FILE *out, const one_ir_func_t *f) {
             case IR_OP_SHL:
             case IR_OP_LSHR:
             case IR_OP_ASHR: {
+                /* tc-11 ISel peephole: fold small unsigned immediate for add/sub. */
+                if ((ins->op == IR_OP_ADD || ins->op == IR_OP_SUB) &&
+                    ins->ops[1].kind == 0 && ins->ops[1].iconst >= 0 && ins->ops[1].iconst <= 4095) {
+                    emit_load_val(out, &ins->ops[0], slots, &nslots, &next_off, "x9");
+                    fprintf(out, "    %s     x11, x9, #%lld\n",
+                            (ins->op == IR_OP_ADD) ? "add" : "sub",
+                            (long long)ins->ops[1].iconst);
+                    fprintf(out, "    stur    x11, [x29, #-%d]\n", dst_off);
+                    break;
+                }
                 emit_load_val(out, &ins->ops[0], slots, &nslots, &next_off, "x9");
                 emit_load_val(out, &ins->ops[1], slots, &nslots, &next_off, "x10");
                 const char *mn = "add";
