@@ -56,6 +56,14 @@ void proc_start_init(void);
 int  proc_current_pid(void);
 void proc_exit(int code);
 
+/* virtio-blk & filesystem (virtio_blk.c, fs.c) */
+int      virtio_blk_init(void);
+int      virtio_blk_read(uint64_t sector, void *buf);
+int      virtio_blk_write(uint64_t sector, const void *buf);
+int      fs_init(void);
+int      fs_is_mounted(void);
+uint32_t fs_total_blocks(void);
+
 /* Entry */
 void kmain(void);
 

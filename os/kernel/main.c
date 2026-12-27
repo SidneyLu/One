@@ -8,6 +8,7 @@ void kmain(void) {
     timer_init();
     pmm_init();
     vm_init();
+    (void)fs_init();
     proc_init();
     irq_enable();
     while (timer_get_ticks() < 3) {
