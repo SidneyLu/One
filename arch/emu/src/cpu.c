@@ -546,7 +546,24 @@ static int exec_branch_sys(one_emu_t *e, uint64_t pc, uint32_t insn, uint64_t *n
         if (e->user_mode) {
             return emu_user_syscall(e);
         }
-        return unimpl(pc, insn);
+        emu_take_exception(e, 0x15u, (insn >> 5) & 0xFFFFu, pc + 4, 0, 0);
+        return 0;
+    }
+
+    /* Exception generation: BRK #imm16 */
+    if ((insn & 0xFFE0001Fu) == 0xD4200000u) {
+        emu_take_exception(e, 0x3Cu, (insn >> 5) & 0xFFFFu, pc, 0, 0);
+        return 0;
+    }
+
+    /* Exception generation: HVC #imm16 (PSCI in emu-08) */
+    if ((insn & 0xFFE0001Fu) == 0xD4000002u) {
+        uint64_t fid = get_x(&e->st, 0);
+        if (fid == 0x84000000ULL) { set_x(&e->st, 0, 0x00010000ULL, 1); return 0; } /* PSCI_VERSION */
+        if (fid == 0x84000008ULL) { e->halted = 1; e->exit_code = 0; return 0; }   /* SYSTEM_OFF */
+        if (fid == 0x84000009ULL) { e->halted = 1; e->exit_code = 0; return 0; }   /* SYSTEM_RESET */
+        set_x(&e->st, 0, ~0ULL, 1); /* NOT_SUPPORTED */
+        return 0;
     }
 
     /* Exception generation: HLT #imm16 */
@@ -560,6 +577,10 @@ static int exec_branch_sys(one_emu_t *e, uint64_t pc, uint32_t insn, uint64_t *n
     }
 
     /* Hints (NOP, YIELD, WFE, WFI, SEV, SEVL, etc.) */
+    if (insn == 0xD503207Fu) {
+        e->in_wfi = 1;
+        return 0;
+    }
     if ((insn & 0xFFFFF01Fu) == 0xD503201Fu) {
         return 0;
     }
@@ -573,6 +594,15 @@ static int exec_branch_sys(one_emu_t *e, uint64_t pc, uint32_t insn, uint64_t *n
         return 0;
     }
 
+    /* System instructions (ERET, MRS/MSR, SYS) */
+    if (insn == 0xD69F03E0u || (insn & 0xFFC00000u) == 0xD5000000u) {
+        return emu_exec_sys(e, pc, insn, next_pc);
+    }
+
+    if (!e->user_mode) {
+        emu_take_exception(e, 0x00u, 0, pc, 0, 0);
+        return 0;
+    }
     return unimpl(pc, insn);
 }
 
@@ -1256,8 +1286,18 @@ static int step_one(one_emu_t *e) {
     }
 
     uint64_t next_pc = pc + 4;
-    unsigned op0 = (insn >> 25) & 0xFu;
+    e->exc_taken = 0;
     int rc = 0;
+
+    if (!e->user_mode && emu_check_cpacr_trap(e, pc, insn)) {
+        e->st.pc = e->exc_next_pc;
+        e->exc_taken = 0;
+        e->insn_count++;
+        e->cntpct++;
+        return ONE_EMU_OK;
+    }
+
+    unsigned op0 = (insn >> 25) & 0xFu;
 
     if (op0 == 0x8u || op0 == 0x9u) {
         rc = exec_dp_imm(e, pc, insn);
@@ -1267,6 +1307,9 @@ static int step_one(one_emu_t *e) {
         rc = exec_load_store(e, pc, insn);
     } else if ((op0 & 0x7u) == 0x5u) {
         rc = exec_dp_reg(e, pc, insn);
+    } else if (!e->user_mode) {
+        emu_take_exception(e, 0x00u, 0, pc, 0, 0);
+        rc = 0;
     } else {
         rc = unimpl(pc, insn);
     }
@@ -1276,8 +1319,14 @@ static int step_one(one_emu_t *e) {
         return ONE_EMU_ERROR;
     }
 
-    e->st.pc = next_pc;
+    if (e->exc_taken) {
+        e->st.pc = e->exc_next_pc;
+        e->exc_taken = 0;
+    } else {
+        e->st.pc = next_pc;
+    }
     e->insn_count++;
+    e->cntpct++;
 
     if (e->itrace) {
         fprintf(stderr, "itrace: 0x%016llx: %08x\n", (unsigned long long)pc, insn);

@@ -29,8 +29,20 @@ struct one_emu {
     int itrace;
     int ftrace;
     int user_mode;
+    int exc_taken;
+    uint64_t exc_next_pc;
+    int in_wfi;
+    uint64_t contextidr_el1;
+    uint64_t par_el1;
+    uint64_t cntkctl_el1;
+    uint64_t cntv_ctl_el0;
+    uint64_t cntv_cval_el0;
+    uint64_t cntpct;
+    int pending_irq_flag;
     void *dbg;  /* opaque emu_dbg_t* */
     void *user; /* opaque emu_user_t* */
+    void *dev;  /* opaque emu_dev_t* */
+    void *perf; /* opaque emu_perf_t* */
 };
 
 /* Memory helpers (mem.c). Return 0 on success, -1 on fault. */
@@ -62,5 +74,10 @@ void emu_user_free(one_emu_t *e);
 int emu_user_read(one_emu_t *e, uint64_t addr, void *buf, size_t len);
 int emu_user_write(one_emu_t *e, uint64_t addr, const void *buf, size_t len);
 int emu_user_syscall(one_emu_t *e);
+
+/* System registers & exceptions (sys.c). */
+void emu_take_exception(one_emu_t *e, uint32_t ec, uint32_t iss, uint64_t ret_pc, uint64_t far, int is_irq);
+int emu_exec_sys(one_emu_t *e, uint64_t pc, uint32_t insn, uint64_t *next_pc);
+int emu_check_cpacr_trap(one_emu_t *e, uint64_t pc, uint32_t insn);
 
 #endif /* ONE_EMU_INTERNAL_H */
