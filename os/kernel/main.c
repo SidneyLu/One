@@ -3,5 +3,12 @@
 void kmain(void) {
     uart_init();
     kprintf("OneOS booting\n");
+    trap_init();
+    gic_init();
+    timer_init();
+    irq_enable();
+    while (timer_get_ticks() < 3) {
+        cpu_wfi();
+    }
     psci_system_off();
 }

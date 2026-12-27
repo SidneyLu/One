@@ -17,6 +17,24 @@ void panic(const char *msg);
 /* Power */
 void psci_system_off(void);
 
+/* Trap frame saved by vectors.S */
+typedef struct {
+    uint64_t x[31];
+    uint64_t elr;
+    uint64_t spsr;
+    uint64_t sp_el0;
+} trapframe_t;
+
+/* Exceptions, GICv2, timer */
+void trap_init(void);
+void gic_init(void);
+void gic_enable_irq(uint32_t intid);
+void timer_init(void);
+uint64_t timer_get_ticks(void);
+void irq_enable(void);
+void irq_disable(void);
+void cpu_wfi(void);
+
 /* Entry */
 void kmain(void);
 
